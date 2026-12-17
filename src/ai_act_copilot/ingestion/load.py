@@ -53,18 +53,20 @@ UNIT_BOX = re.compile(r"^(rct|art|anx)_\w+$")  # ids of recital, article and ann
 FOOTNOTE_MARKERS = 'a > span.oj-note-tag, a[href^="#E"] > span.superscript'
 FOOTNOTES = ".oj-note, .footnote"
 # Text outside recitals, articles and annexes, by kind; the first selector that matches wins.
-LEFT_OUT_KINDS = {
+OUTSIDE_KINDS = {
     "footnotes": FOOTNOTES,
     "citations": "[id^=cit_] *",
     "preamble lines": "[id^=pbl_] *",
-    "closing and signature lines": "[id^=fnp_] *",
+    "signature lines": ".oj-signatory",
+    "closing lines": "[id^=fnp_] *",
     "title lines": ".oj-doc-ti, [class^=title-doc]",
     "disclaimer": ".disclaimer",
-    "amendment list lines": (
-        ".hd-modifiers, [class^=hd-toc], [class^=toc-], .arrow, [class^=title-fam]"
-    ),
+    "amending acts": ".hd-modifiers, [class^=title-fam], [class^=toc-]",
+    "amendment list headings and markers": "[class^=hd-toc], .arrow",
     "page header and footer lines": "[class^=oj-hd], .reference, .oj-separator ~ p",
 }
+# Kinds kept in the document information unit; the other kinds are left out.
+DOCUMENT_KINDS = {"citations", "closing lines", "title lines", "disclaimer", "amending acts"}
 CARRIED_HEADINGS = "[id^=cpt_] *"  # chapter and section names, kept on each article
 
 
@@ -112,25 +114,21 @@ def left_out(html: str) -> Counter[str]:
     """Count the blocks of text that are not turned into units, by kind.
 
     Input: raw XHTML of either version.
-    Output: block counts per kind, such as {"footnotes": 3, "citations": 7, ...}; text that
-    fits no known kind is counted as "other" and logged as a warning.
-    Why: shows on every run that only text with no obligations in it (title, citations,
-    signatures, footnotes) is left out, and flags new page layout that might hide law text.
-    Footnotes cited from a recital, article or annex are kept on that unit, so not counted.
+    Output: block counts per kind, such as {"preamble lines": 3, "signature lines": 6, ...};
+    text that fits no known kind is counted as "other" and logged as a warning.
+    Why: shows on every run that only text with no obligations in it (preamble formulas,
+    signatures, page headers) is left out, and flags new page layout that might hide law text.
+    Footnotes cited from a unit, including the document information unit, are kept with it.
     """
     soup = BeautifulSoup(html, "html.parser")
-    boxes = soup.find_all("div", id=UNIT_BOX)
-    carried = {_note_id(marker) for box in boxes for marker in box.select(FOOTNOTE_MARKERS)}
-    for box in boxes:
-        box.decompose()
+    blocks = [block for block in _outside_blocks(soup) if _kind(block) not in DOCUMENT_KINDS]
+    cited = {_note_id(marker) for marker in soup.select(FOOTNOTE_MARKERS)}
+    cited -= {_note_id(marker) for block in blocks for marker in block.select(FOOTNOTE_MARKERS)}
     kinds: Counter[str] = Counter()
-    for block in soup.find_all(["p", "td", "li"]):
-        if block.find(["p", "td", "li"]) or not _text(block) or block.css.match(CARRIED_HEADINGS):
+    for block in blocks:
+        if block.css.match(FOOTNOTES) and block.a and block.a.get("id") in cited:
             continue
-        if block.css.match(FOOTNOTES) and block.a and block.a.get("id") in carried:
-            continue
-        kind = next((k for k, css in LEFT_OUT_KINDS.items() if block.css.match(css)), "other")
-        kinds[kind] += 1
+        kinds[_kind(block)] += 1
     if kinds["other"]:
         logger.warning(
             "%d blocks of text are of no known kind; the page layout may have changed.",
@@ -157,6 +155,21 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
         block.append(" ")
     base_url = VERSIONS[version]["url"]
     units = []
+
+    document = [block for block in _outside_blocks(soup) if _kind(block) in DOCUMENT_KINDS]
+    lines = dict.fromkeys(filter(None, (_document_line(block) for block in document)))
+    if lines:
+        units.append(
+            _unit(
+                version=version,
+                unit_type="document",
+                title="Title, legal basis and status",
+                citation="Regulation (EU) 2024/1689",
+                source_url=base_url,
+                text="\n".join(lines),
+                footnotes=_cited(notes, *document),
+            )
+        )
 
     for div in soup.find_all("div", id=re.compile(r"^rct_\d+$")):
         number = div["id"].removeprefix("rct_")
@@ -229,6 +242,54 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
             )
 
     return units
+
+
+def _outside_blocks(soup: BeautifulSoup) -> list[Tag]:
+    """List the blocks of text outside recitals, articles and annexes, in page order.
+
+    Input: the parsed page.
+    Output: the innermost paragraphs and cells that have text, without the chapter and section
+    headings (those are carried on each article).
+    Why: the same blocks feed the document information unit and the left-out report, so the
+    two always add up to everything outside the units.
+    """
+    return [
+        block
+        for block in soup.find_all(["p", "td", "li"])
+        if not block.find(["p", "td", "li"])
+        and _text(block)
+        and not block.css.match(CARRIED_HEADINGS)
+        and not block.find_parent("div", id=UNIT_BOX)
+    ]
+
+
+def _kind(block: Tag) -> str:
+    """Name the kind of a block of text outside recitals, articles and annexes.
+
+    Input: one block from _outside_blocks.
+    Output: a key of OUTSIDE_KINDS, such as "citations", or "other" if none matches.
+    Why: one classification decides both what the document unit keeps and what is left out.
+    """
+    return next((kind for kind, css in OUTSIDE_KINDS.items() if block.css.match(css)), "other")
+
+
+def _document_line(block: Tag) -> str:
+    """Turn one block kept for the document information unit into a line of its text.
+
+    Input: a block whose kind is in DOCUMENT_KINDS.
+    Output: its text; for the amendment list, one line per amending act, such as "Amended by:
+    REGULATION (EU) 2026/1744 ... of 8 July 2026 (OJ L 1744, 24.7.2026, p. 1)"; "" for the
+    list's other cells, which that line already holds.
+    Why: the list is a table whose cells mean little apart, so each row is read as one line.
+    """
+    if block.css.match("[class^=title-fam]"):
+        number, page, date = (
+            _text(cell) for cell in block.find_parent("tr").select("[class^=toc-]")
+        )
+        return f"Amended by: {_text(block)} (OJ {number}, {date}, p. {page})"
+    if block.css.match(".hd-modifiers, [class^=toc-]"):
+        return ""
+    return _text(block)
 
 
 def _footnotes(soup: BeautifulSoup) -> dict[str, str]:

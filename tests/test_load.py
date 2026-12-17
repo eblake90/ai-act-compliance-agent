@@ -371,7 +371,7 @@ def test_chapter_and_section_names():
 
 
 def test_left_out_counts_text_outside_recitals_articles_and_annexes():
-    """Text outside the units is counted by kind; headings, units and their footnotes are not."""
+    """Only text no unit keeps is counted: not headings, document lines or cited footnotes."""
     marker = '<a href="#ntr2-X">(<span class="oj-note-tag">2</span>)</a>'
     html = (
         '<div id="tit_1"><p class="oj-doc-ti">REGULATION (EU) 2024/1689</p></div>'
@@ -382,18 +382,69 @@ def test_left_out_counts_text_outside_recitals_articles_and_annexes():
         "</div>"
         '<div id="enc_1"><div id="cpt_I"><p class="oj-ti-section-1">CHAPTER I</p>'
         + article("1", paragraph("1", "Text."))
-        + '</div></div><div id="fnp_1"><p class="oj-normal">Done at Brussels.</p></div>'
+        + '</div></div><div id="fnp_1"><p class="oj-normal">Done at Brussels.</p>'
+        '<p class="oj-signatory">R. METSOLA</p></div>'
         '<p class="oj-note"><a id="ntr1-X">(1)</a> OJ C 517, 22.12.2021, p. 56.</p>'
         '<p class="oj-note"><a id="ntr2-X">(2)</a> Regulation (EU) 2016/679.</p>'
     )
 
-    assert left_out(html) == {
-        "title lines": 1,
-        "preamble lines": 1,
-        "citations": 1,
-        "closing and signature lines": 1,
-        "footnotes": 1,
-    }
+    assert left_out(html) == {"preamble lines": 1, "signature lines": 1, "footnotes": 1}
+
+
+def test_original_document_unit_holds_title_legal_basis_and_closing():
+    """Title, citations and closing lines form one document unit; formulas and names do not."""
+    marker = '<a href="#ntr1-X">(<span class="oj-note-tag">1</span>)</a>'
+    html = (
+        '<div id="tit_1"><p class="oj-doc-ti">REGULATION (EU) 2024/1689</p>'
+        '<p class="oj-doc-ti">of 13 June 2024</p></div>'
+        '<div id="pbl_1"><p class="oj-normal">THE EUROPEAN PARLIAMENT,</p>'
+        f'<div id="cit_1"><p class="oj-normal">Having regard to the opinion {marker},</p></div>'
+        '</div><div id="fnp_1"><p class="oj-normal">This Regulation shall be binding.</p>'
+        '<p class="oj-normal">Done at Brussels, 13 June 2024.</p>'
+        '<p class="oj-signatory">R. METSOLA</p></div>'
+        '<p class="oj-note"><a id="ntr1-X">(1)</a> OJ C 517, 22.12.2021, p. 56.</p>'
+    )
+
+    [unit] = parse_original(html)
+
+    assert unit["unit_type"] == "document"
+    assert unit["citation"] == "Regulation (EU) 2024/1689"
+    assert unit["title"] == "Title, legal basis and status"
+    assert unit["text"].splitlines() == [
+        "REGULATION (EU) 2024/1689",
+        "of 13 June 2024",
+        "Having regard to the opinion,",
+        "This Regulation shall be binding.",
+        "Done at Brussels, 13 June 2024.",
+    ]
+    assert unit["footnotes"] == "OJ C 517, 22.12.2021, p. 56."
+
+
+def test_consolidated_document_unit_holds_disclaimer_title_and_amending_act():
+    """The amending act's table row becomes one line and the repeated title is kept once."""
+    title = '<p class="title-doc-first">REGULATION (EU) 2024/1689</p>'
+    html = (
+        '<p class="disclaimer">This text has no legal effect.</p>'
+        f"<table><tr><td>{title}</td></tr></table>"
+        '<p class="hd-modifiers">Amended by:</p><table>'
+        '<tr><td><p class="hd-toc-2">No</p></td><td><p class="hd-toc-3">page</p></td></tr>'
+        '<tr><td><p class="arrow">►M1</p></td>'
+        '<td><p class="title-fam-member-star">REGULATION (EU) 2026/1744 of 8 July 2026</p></td>'
+        '<td><p class="toc-1">L 1744</p></td><td><p class="toc-2">1</p></td>'
+        '<td><p class="toc-2">24.7.2026</p></td></tr></table>'
+        f'<div id="tit_1">{title}</div>'
+        '<div id="fnp_1"><p class="norm">This Regulation shall be binding.</p></div>'
+    )
+
+    [unit] = parse_consolidated(html)
+
+    assert unit["text"].splitlines() == [
+        "This text has no legal effect.",
+        "REGULATION (EU) 2024/1689",
+        "Amended by: REGULATION (EU) 2026/1744 of 8 July 2026 (OJ L 1744, 24.7.2026, p. 1)",
+        "This Regulation shall be binding.",
+    ]
+    assert left_out(html) == {"amendment list headings and markers": 3}
 
 
 def test_left_out_warns_about_unknown_text(caplog):
