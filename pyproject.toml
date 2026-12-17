@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-act-copilot"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4>=4.15",
+    "chromadb>=1.5",
+    "fastembed>=0.10",
+    "llama-index-core>=0.14",
+    "llama-index-embeddings-fastembed>=0.8",
+    "llama-index-vector-stores-chroma>=0.7",
+    "python-dotenv>=1.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.2", "ruff>=0.17"]
+
+[project.scripts]
+ai-act = "ai_act_copilot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
