@@ -1,0 +1,98 @@
+import uuid
+
+import chromadb
+import pytest
+from chromadb.config import Settings
+from llama_index.core.embeddings import MockEmbedding
+from pydantic import Field
+
+from ai_act_copilot.ingestion.index import index_units
+from ai_act_copilot.ingestion.load import UNIT_KEYS
+from ai_act_copilot.rag import QUERY_INSTRUCTION, search, vector_index
+
+
+class RecordingEmbedding(MockEmbedding):
+    """Mock embedding that remembers every question it was asked to embed."""
+
+    queries: list[str] = Field(default_factory=list)
+
+    def _get_query_embedding(self, query: str) -> list[float]:
+        self.queries.append(query)
+        return super()._get_query_embedding(query)
+
+
+def unit(version: str, unit_type: str, number: str, citation: str, text: str) -> dict[str, str]:
+    """Return a unit with every key in UNIT_KEYS, as the parser would."""
+    fields = {"version": version, "unit_type": unit_type, "number": number}
+    fields |= {"citation": citation, "text": text, "title": "A title"}
+    return {key: fields.get(key, "") for key in UNIT_KEYS}
+
+
+UNITS = [
+    unit("original", "article", "6", "Article 6(1)", "Same wording in both."),
+    unit("consolidated", "article", "6", "Article 6(1)", "Same wording in both."),
+    unit("original", "article", "5", "Article 5(1)", "Old wording."),
+    unit("consolidated", "article", "5", "Article 5(1)", "New wording."),
+    unit("original", "recital", "12", "Recital 12", "A recital."),
+    unit("original", "annex", "III", "Annex III, point 4", "Employment."),
+    unit("consolidated", "annex", "III", "Annex III, point 4", "Employment, amended."),
+]
+
+
+@pytest.fixture
+def embed():
+    """Give each test a fresh recording embedding model."""
+    return RecordingEmbedding(embed_dim=8)
+
+
+@pytest.fixture
+def index(embed):
+    """Index UNITS in a new in-memory collection and wrap it for search."""
+    client = chromadb.EphemeralClient(Settings(anonymized_telemetry=False))
+    collection = client.create_collection(f"test_{uuid.uuid4().hex}")
+    index_units(UNITS, collection, embed, lambda text: len(text.split()))
+    return vector_index(collection, embed)
+
+
+def test_filters_return_only_matching_chunks(index):
+    """Version, unit type and number filters are exact and combine with AND."""
+    hits = search("employment", top_k=10, version="consolidated", unit_type="annex", index=index)
+
+    assert [(h["citation"], h["version"]) for h in hits] == [("Annex III, point 4", "consolidated")]
+    assert {h["citation"] for h in search("x", top_k=10, number="5", index=index)} == {
+        "Article 5(1)"
+    }
+
+
+def test_same_wording_in_both_versions_is_one_hit(index):
+    """A chunk identical in both versions merges; a chunk that changed stays as two hits."""
+    hits = search("article", top_k=10, unit_type="article", index=index)
+
+    versions = sorted((h["citation"], h["version"]) for h in hits)
+    assert versions == [
+        ("Article 5(1)", "consolidated"),
+        ("Article 5(1)", "original"),
+        ("Article 6(1)", "original, consolidated"),
+    ]
+
+
+def test_hit_holds_the_acts_text_without_heading(index):
+    """The hit's text is the Act's wording; the citation and title are separate fields."""
+    [hit] = search("recital", unit_type="recital", index=index)
+
+    assert hit["text"] == "A recital."
+    assert (hit["citation"], hit["title"], hit["number"]) == ("Recital 12", "A title", "12")
+
+
+def test_question_is_embedded_with_the_query_instruction(index, embed):
+    """The model sees the instruction in front of the question, as bge expects."""
+    search("Is emotion recognition at work allowed?", index=index)
+
+    assert embed.queries == [QUERY_INSTRUCTION + "Is emotion recognition at work allowed?"]
+
+
+@pytest.mark.parametrize("bad", [{"version": "latest"}, {"unit_type": "chapter"}])
+def test_unknown_filter_value_raises(index, bad):
+    """An unknown version or unit type is refused with the allowed values."""
+    with pytest.raises(ValueError, match="must be one of"):
+        search("anything", index=index, **bad)

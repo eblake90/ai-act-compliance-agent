@@ -39,6 +39,29 @@ def to_node(unit: dict[str, str]) -> TextNode:
     help a search for "Article 6" or "high-risk AI systems" find it. Footnotes give the full
     names of acts the text cites by number, such as "General Data Protection Regulation".
     """
+    text = f"{node_heading(unit)}\n{unit['text']}"
+    if unit["footnotes"]:
+        text += f"\nFootnotes: {unit['footnotes']}"
+    metadata = {key: value for key, value in unit.items() if key not in ("text", "footnotes")}
+    return TextNode(
+        id_=f"{unit['version']}:{unit['parent']}, part {unit['part']}"
+        if unit["part"]
+        else f"{unit['version']}:{unit['citation']}",
+        text=text,
+        metadata=metadata,
+        excluded_embed_metadata_keys=list(metadata),
+    )
+
+
+def node_heading(unit: dict[str, str]) -> str:
+    """Write the heading lines that start a unit's node text.
+
+    Input: a unit, or a stored chunk's metadata (it holds the same fields, without the text).
+    Output: "citation: title" (with "(part N)" for a piece split by sentences), then for
+    articles a second line "Chapter III: name, Section 1: name".
+    Why: one definition serves ingestion, which embeds the heading, and search, which takes it
+    off again to return the Act's own text.
+    """
     label = unit["citation"]
     if unit["part"] and unit["citation"] == unit["parent"]:
         label += f" (part {unit['part']})"
@@ -53,18 +76,29 @@ def to_node(unit: dict[str, str]) -> TextNode:
     ]
     if place:
         heading += "\n" + ", ".join(place)
-    text = f"{heading}\n{unit['text']}"
-    if unit["footnotes"]:
-        text += f"\nFootnotes: {unit['footnotes']}"
-    metadata = {key: value for key, value in unit.items() if key not in ("text", "footnotes")}
-    return TextNode(
-        id_=f"{unit['version']}:{unit['parent']}, part {unit['part']}"
-        if unit["part"]
-        else f"{unit['version']}:{unit['citation']}",
-        text=text,
-        metadata=metadata,
-        excluded_embed_metadata_keys=list(metadata),
-    )
+    return heading
+
+
+def open_collection() -> Collection:
+    """Open the ChromaDB collection on disk, creating it if it does not exist yet.
+
+    Input: none; the path and collection name come from config.
+    Output: the "ai_act" collection in data/index.
+    Why: ingestion writes to it and search reads from it, so both open it the same way.
+    """
+    client = chromadb.PersistentClient(str(INDEX_DIR), Settings(anonymized_telemetry=False))
+    return client.get_or_create_collection(COLLECTION)
+
+
+def embedding_model() -> FastEmbedEmbedding:
+    """Load the local embedding model named in config.
+
+    Input: none; the model name comes from EMBED_MODEL and is cached in data/models.
+    Output: the LlamaIndex wrapper around the FastEmbed model.
+    Why: chunks and questions must be embedded by the same model, or their vectors cannot be
+    compared.
+    """
+    return FastEmbedEmbedding(model_name=EMBED_MODEL, cache_dir=str(MODEL_DIR))
 
 
 def index_units(
@@ -136,9 +170,8 @@ def run_ingestion() -> dict[str, tuple[Counter[str], Counter[str]]]:
     Why: one entry point runs bronze (download) to silver (parse) to gold (index); the model
     is cached in data/models so it is downloaded once.
     """
-    client = chromadb.PersistentClient(str(INDEX_DIR), Settings(anonymized_telemetry=False))
-    collection = client.get_or_create_collection(COLLECTION)
-    embed_model = FastEmbedEmbedding(model_name=EMBED_MODEL, cache_dir=str(MODEL_DIR))
+    collection = open_collection()
+    embed_model = embedding_model()
     count_tokens = token_counter()
     counts = {}
     for version, source in VERSIONS.items():
