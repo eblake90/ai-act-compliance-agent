@@ -68,12 +68,14 @@ def index_units(
     if duplicates:
         raise ValueError(f"Duplicate chunk ids would overwrite each other: {duplicates}")
     # Chroma's add keeps the old text for an id that already exists, so clear the version first.
-    for version in {unit["version"] for unit in units}:
+    versions = sorted({unit["version"] for unit in units})
+    for version in versions:
         collection.delete(where={"version": version})
     long_chunks = sum(len(node.text.split()) > LONG_CHUNK_WORDS for node in nodes)
     if long_chunks:
         logger.warning(
-            "%d chunks over %d words will be cut short when embedded.",
+            "%s: %d chunks over %d words will be cut short when embedded.",
+            ", ".join(versions),
             long_chunks,
             LONG_CHUNK_WORDS,
         )

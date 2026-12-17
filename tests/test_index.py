@@ -73,7 +73,7 @@ def test_long_chunks_logged(collection, caplog):
     """Chunks too long for the embedding model are counted in a warning."""
     index_units([unit("Article 5(1)", "word " * 400)], collection, EMBED)
 
-    assert "1 chunks over 380 words will be cut short" in caplog.text
+    assert "original: 1 chunks over 380 words will be cut short" in caplog.text
 
 
 def test_to_node_adds_chapter_and_section_line():
