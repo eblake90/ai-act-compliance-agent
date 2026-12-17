@@ -297,3 +297,53 @@ def test_consolidated_quoted_paragraph_stays_with_intro():
 
     assert [u["citation"] for u in units] == ["Article 105"]
     assert units[0]["text"].endswith("‘5. Quoted text.’")
+
+
+def test_annex_headings_carried_into_points():
+    """Section and numbered headings with no text of their own reach the points under them."""
+    html = (
+        '<div id="anx_VII">'
+        '<p class="oj-doc-ti">ANNEX VII</p>'
+        '<p class="oj-doc-ti">Conformity assessment</p>'
+        '<p class="oj-ti-grseq-1">Section A</p>'
+        '<p class="oj-ti-grseq-1">Procedure</p>'
+        '<p class="oj-ti-grseq-1">3. Quality management system</p>'
+        + point("3.1.", "The application shall include the name of the provider.")
+        + "</div>"
+    )
+
+    [unit] = parse_original(html)
+
+    assert unit["citation"] == "Annex VII, Section A, point 3.1"
+    assert unit["section"] == "A"
+    assert (
+        unit["title"] == "Conformity assessment - Section A Procedure - Quality management system"
+    )
+
+
+def test_chapter_and_section_names():
+    """Articles carry chapter and section names; ALL-CAPS chapter names become sentence case."""
+    original = (
+        '<div id="cpt_III">'
+        '<div class="eli-title" id="cpt_III.tit_1"><p>HIGH-RISK AI SYSTEMS</p></div>'
+        '<div id="cpt_III.sct_1">'
+        '<div class="eli-title" id="cpt_III.sct_1.tit_1">'
+        "<p>Classification of AI systems as high-risk</p></div>"
+        '<div class="eli-subdivision" id="art_6"><p class="oj-ti-art">Article 6</p>'
+        '<div class="eli-title" id="art_6.tit_1"><p>Classification rules</p></div>'
+        '<div id="006.001"><p class="oj-normal">1. Text.</p></div></div></div></div>'
+    )
+    consolidated = (
+        '<div id="cpt_IV"><p class="title-division-1">CHAPTER IV</p>'
+        '<p class="title-division-2">TRANSPARENCY OBLIGATIONS FOR EU AI SYSTEMS</p>'
+        + article("50", paragraph("1", "Text."))
+        + "</div>"
+    )
+
+    [orig] = parse_original(original)
+    [cons] = parse_consolidated(consolidated)
+
+    assert orig["chapter_title"] == "High-risk AI systems"
+    assert orig["section_title"] == "Classification of AI systems as high-risk"
+    assert cons["chapter_title"] == "Transparency obligations for EU AI systems"
+    assert cons["section_title"] == ""

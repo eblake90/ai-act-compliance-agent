@@ -21,7 +21,9 @@ UNIT_KEYS = (
     "point",
     "title",
     "chapter",
+    "chapter_title",
     "section",
+    "section_title",
     "citation",
     "source_url",
     "amendment",
@@ -38,6 +40,7 @@ TITLE_CLASSES = {
 }
 HEADING_CLASSES = {"oj-ti-grseq-1", "title-gr-seq-level-1", "title-gr-seq-level-2"}
 WHOLE_UNIT_AMENDMENTS = {"inserted", "replaced"}
+ACRONYMS = {"AI", "EU"}  # kept in capitals when an ALL-CAPS chapter name is put in sentence case
 LABEL = re.compile(r"\(\w+\)|\d+[a-z]?(\.\d+)*")  # (a), (12), 1, 1a, 3.1
 LEADING_NUMBER = re.compile(r"(\d+[a-z]?(?:\.\d+)*)\.\s")  # "1. ", "1a. ", "3.1. "
 
@@ -115,7 +118,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
 
     for div in soup.find_all("div", id=re.compile(r"^art_\w+$")):
         number = div["id"].removeprefix("art_")
-        chapter, section = _chapter_section(div)
+        chapter, chapter_title, section, section_title = _chapter_section(div)
         title = _text(div.find("div", id=f"{div['id']}.tit_1"))
         for block in _blocks(div):
             if block["paragraph"]:
@@ -133,7 +136,9 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     point=block["point"],
                     title=title,
                     chapter=chapter,
+                    chapter_title=chapter_title,
                     section=section,
+                    section_title=section_title,
                     citation=citation,
                     source_url=f"{base_url}#{div['id']}",
                     amendment=_amendment(block),
@@ -144,6 +149,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
     for div in soup.find_all("div", id=re.compile(r"^anx_\w+$")):
         number = div["id"].removeprefix("anx_")
         titles = div.find_all("p", class_=list(TITLE_CLASSES), recursive=False)
+        annex_title = _text(titles[1]) if len(titles) > 1 else ""
         for block in _blocks(div):
             parts = [f"Annex {number}"]
             parts += [f"Section {block['section']}"] if block["section"] else []
@@ -154,7 +160,8 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     unit_type="annex",
                     number=number,
                     point=block["point"],
-                    title=_text(titles[1]) if len(titles) > 1 else "",
+                    title=" - ".join(filter(None, [annex_title, block["heading"]])),
+                    section=block["section"],
                     citation=", ".join(parts),
                     source_url=f"{base_url}#{div['id']}",
                     amendment=_amendment(block),
@@ -169,14 +176,16 @@ def _blocks(container: Tag) -> list[dict]:
     """Group an article's or annex's direct children into paragraph, point and intro blocks.
 
     Input: an article or annex div; titles are skipped.
-    Output: blocks with their paragraph number, point label, section, elements and the ▼ markers
-    found between those elements (a marker just before a new block belongs to no block).
+    Output: blocks with their paragraph number, point label, section, elements, the ▼ markers
+    found between those elements (a marker just before a new block belongs to no block) and
+    the headings above them.
     Why: only direct children count, because amending articles quote other laws whose
-    nested paragraph numbers would otherwise clash with the article's own.
+    nested paragraph numbers would otherwise clash with the article's own. Headings are kept
+    because a point such as "3.1" means little without "Quality management system" above it.
     """
     blocks: list[dict] = []
     markers: list[Tag] = []
-    section = heading_point = ""
+    section = heading_point = section_title = point_title = ""
     for child in container.find_all(recursive=False):
         if "modref" in child.get("class", []):
             markers.append(child)
@@ -190,17 +199,20 @@ def _blocks(container: Tag) -> list[dict]:
         if paragraph := _paragraph_number(child):
             blocks.append(_block(paragraph=paragraph))
         elif is_heading and (match := re.match(r"Section (\w+)", text)):
-            section, heading_point = match[1], ""
+            section, heading_point, section_title, point_title = match[1], "", text, ""
             blocks.append(_block(section=section))
         elif is_heading and (match := LEADING_NUMBER.match(text)):
-            heading_point = match[1]
-            blocks.append(_block(section=section, point=heading_point))
+            heading_point, point_title = match[1], text[match.end() :].removesuffix(".")
+            blocks.append(_block(section=section, point=heading_point, heading=section_title))
         elif (
             label
             and not (heading_point and label.startswith("("))
             and not (blocks and blocks[-1]["paragraph"])
         ):
-            blocks.append(_block(section=section, point=label))
+            heading = " - ".join(filter(None, [section_title, point_title]))
+            blocks.append(_block(section=section, point=label, heading=heading))
+        elif is_heading and section_title and not heading_point:  # section name on its own line
+            section_title = f"{section_title} {text}"
         if not blocks:
             blocks.append(_block(section=section))
         if len(blocks) == count:
@@ -212,10 +224,10 @@ def _blocks(container: Tag) -> list[dict]:
     return [block for block in blocks if block["has_body"]]
 
 
-def _block(paragraph: str = "", point: str = "", section: str = "") -> dict:
+def _block(paragraph: str = "", point: str = "", section: str = "", heading: str = "") -> dict:
     """Start an empty block.
 
-    Input: the block's paragraph number, point label and section, if any.
+    Input: the block's paragraph number, point label, section and the headings above it, if any.
     Output: a dict that _blocks fills with elements.
     Why: every block has the same keys, so the caller never checks for missing ones.
     """
@@ -223,6 +235,7 @@ def _block(paragraph: str = "", point: str = "", section: str = "") -> dict:
         "paragraph": paragraph,
         "point": point,
         "section": section,
+        "heading": heading,
         "elements": [],
         "markers": [],
         "has_body": False,
@@ -300,25 +313,49 @@ def _amendment_of(marker: Tag) -> str:
     return title.partition(": ")[2].lower()
 
 
-def _chapter_section(element: Tag) -> tuple[str, str]:
-    """Find the chapter and section an article sits in.
+def _chapter_section(element: Tag) -> tuple[str, str, str, str]:
+    """Find the chapter and section an article sits in, with their names.
 
     Input: an article div.
-    Output: (chapter, section), such as ("III", "1"), or empty strings.
-    Why: the page nests articles inside divs with ids like "cpt_III.sct_1", which lets
-    the agent filter search results by chapter.
+    Output: (chapter, chapter name, section, section name), such as
+    ("III", "High-risk AI systems", "1", "Classification of AI systems as high-risk"),
+    or empty strings.
+    Why: the page nests articles inside divs with ids like "cpt_III.sct_1"; the numbers let
+    the agent filter by chapter and the names let it match and quote "high-risk AI systems".
     """
+    chapter = chapter_title = section = section_title = ""
     for parent in element.parents:
         if match := re.fullmatch(r"cpt_(\w+)(?:\.sct_(\w+))?", parent.get("id", "")):
-            return match[1], match[2] or ""
-    return "", ""
+            if match[2]:
+                section, section_title = match[2], _division_title(parent)
+            else:
+                chapter, chapter_title = match[1], _division_title(parent)
+    return chapter, chapter_title, section, section_title
+
+
+def _division_title(division: Tag) -> str:
+    """Read the name of a chapter or section.
+
+    Input: a chapter or section div, such as the one with id "cpt_III".
+    Output: its name, such as "High-risk AI systems", or "" if it has none.
+    Why: the Official Journal puts the name in a "<id>.tit_1" div, the consolidated text in a
+    "title-division-2" paragraph. Chapter names are printed in capitals, which we turn into
+    sentence case (keeping "AI" and "EU") so they read like section names in answers.
+    """
+    title = division.find("div", id=f"{division['id']}.tit_1", recursive=False)
+    title = title or division.find("p", class_="title-division-2", recursive=False)
+    text = _text(title) if title else ""
+    if not text.isupper():
+        return text
+    words = [w if w.strip(",.") in ACRONYMS else w.lower() for w in text.split()]
+    return " ".join(words)[:1].upper() + " ".join(words)[1:]
 
 
 def _unit(**fields: str) -> dict[str, str]:
     """Build a unit with every key in UNIT_KEYS.
 
     Input: the fields that apply to this unit.
-    Output: a dict with all 12 keys; missing ones are "".
+    Output: a dict with every key in UNIT_KEYS; missing ones are "".
     Why: every chunk then has the same metadata, which ChromaDB filters rely on.
     """
     return {key: fields.get(key, "") for key in UNIT_KEYS}
