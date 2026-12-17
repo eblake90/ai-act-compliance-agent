@@ -1,4 +1,4 @@
-from ai_act_copilot.ingestion.load import parse_original
+from ai_act_copilot.ingestion.load import parse_consolidated, parse_original
 
 
 def point(label: str, text: str) -> str:
@@ -6,6 +6,38 @@ def point(label: str, text: str) -> str:
     return (
         f'<table><tbody><tr><td><p class="oj-normal">{label}</p></td>'
         f'<td><p class="oj-normal">{text}</p></td></tr></tbody></table>'
+    )
+
+
+def grid_point(label: str, text: str) -> str:
+    """Return the HTML of one labelled point, laid out as a grid as in the consolidated text."""
+    return (
+        '<div class="grid-container grid-list">'
+        f'<div class="list grid-list-column-1"><span>{label} </span></div>'
+        f'<div class="grid-list-column-2"><p class="norm">{text}</p></div></div>'
+    )
+
+
+def paragraph(number: str, text: str) -> str:
+    """Return the HTML of one numbered paragraph, as in the consolidated text."""
+    return (
+        f'<div class="norm"><span class="no-parag">{number}.  </span>'
+        f'<div class="norm inline-element">{text}</div></div>'
+    )
+
+
+def modref(title: str, marker: str = "▼M1", rule: str = "") -> str:
+    """Return the HTML of one ▼ amendment marker whose link title names the amending act."""
+    return f'<p class="modref"><a title="{title}">{marker}</a>{rule}</p>'
+
+
+def article(number: str, body: str) -> str:
+    """Wrap paragraphs in a consolidated-text article with its number and title."""
+    return (
+        f'<div class="eli-subdivision" id="art_{number}">'
+        f'<p class="title-article-norm">Article {number}</p>'
+        f'<div class="eli-title" id="art_{number}.tit_1">'
+        f'<p class="stitle-article-norm">Title of {number}</p></div>{body}</div>'
     )
 
 
@@ -120,3 +152,148 @@ def test_original_annex_points():
         u["title"] == "High-risk AI systems referred to in Article 6(2)" for u in units.values()
     )
     assert units["Annex III, point 2"]["text"] == "2. Critical infrastructure."
+
+
+def test_consolidated_article_paragraphs():
+    """Consolidated paragraphs and grid points parse like the original, with the right link."""
+    html = article(
+        "6",
+        paragraph("1", "<p>High-risk where:</p>" + grid_point("(a)", "it is a safety component;"))
+        + paragraph("2", "AI systems in Annex III are high-risk."),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["citation"] for u in units] == ["Article 6(1)", "Article 6(2)"]
+    assert units[0]["text"] == "1. High-risk where: (a) it is a safety component;"
+    assert units[0]["source_url"].endswith("/2026-07-27/eng#art_6")
+
+
+def test_consolidated_inserted_article():
+    """An article added by a later act, such as 4a, is marked "inserted"."""
+    html = modref("32026R1744: INSERTED") + article("4a", paragraph("1", "Bias detection."))
+
+    [unit] = parse_consolidated(html)
+
+    assert unit["number"] == "4a"
+    assert unit["citation"] == "Article 4a(1)"
+    assert unit["amendment"] == "inserted"
+
+
+def test_consolidated_replaced_then_base():
+    """A "replaced" marker covers only the paragraphs up to the next base-act marker."""
+    html = article(
+        "10",
+        paragraph("1", "Unchanged.")
+        + modref("32026R1744: REPLACED")
+        + paragraph("2", "Replaced text.")
+        + modref("32024R1689", marker="▼B")
+        + paragraph("3", "Original text again."),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["amendment"] for u in units] == ["", "replaced", ""]
+
+
+def test_consolidated_deleted_marker_not_text():
+    """A deletion marker adds no unit and leaves no ▼ or ——— marks in the text."""
+    html = article(
+        "10",
+        paragraph("4", "Kept.")
+        + modref("32026R1744: DELETED", rule=" —————")
+        + modref("32024R1689", marker="▼B")
+        + paragraph("6", "Also kept."),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["citation"] for u in units] == ["Article 10(4)", "Article 10(6)"]
+    assert not any("—" in u["text"] or "▼" in u["text"] for u in units)
+
+
+def test_consolidated_annex_points():
+    """Consolidated annex points carry the annex title, not the "ANNEX III" heading."""
+    html = (
+        '<div id="anx_III">'
+        '<p class="title-annex-1">ANNEX III</p>'
+        '<p class="title-annex-2">High-risk AI systems referred to in Article 6(2)</p>'
+        '<p class="norm">High-risk AI systems are those listed in any of these areas:</p>'
+        + grid_point("1.", "Biometrics.")
+        + grid_point("2.", "Critical infrastructure.")
+        + "</div>"
+    )
+
+    units = by_citation(parse_consolidated(html))
+
+    assert list(units) == ["Annex III", "Annex III, point 1", "Annex III, point 2"]
+    assert (
+        units["Annex III, point 1"]["title"] == "High-risk AI systems referred to in Article 6(2)"
+    )
+
+
+def test_consolidated_partly_changed_paragraphs_are_amended():
+    """A paragraph that mixes base text and amended text is "amended", not inserted or replaced."""
+    html = article(
+        "5",
+        paragraph(
+            "1",
+            "<p>Prohibited:</p>"
+            + grid_point("(a)", "base point;")
+            + modref("32026R1744: INSERTED")
+            + grid_point("(b)", "inserted point;"),
+        )
+        + modref("32026R1744: REPLACED")
+        + paragraph(
+            "2",
+            "<p>Replaced intro:</p>"
+            + modref("32024R1689", marker="▼B")
+            + grid_point("(a)", "base point;"),
+        ),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["amendment"] for u in units] == ["amended", "amended"]
+
+
+def test_consolidated_marker_between_parts_of_a_paragraph():
+    """A ▼ marker between two parts of one paragraph marks it "amended"; the next starts clean."""
+    html = article(
+        "11",
+        paragraph("1", "Base sentence.")
+        + modref("32026R1744: REPLACED")
+        + '<p class="norm">Replaced sentence.</p>'
+        + modref("32024R1689", marker="▼B")
+        + paragraph("2", "Base paragraph."),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["citation"] for u in units] == ["Article 11(1)", "Article 11(2)"]
+    assert [u["amendment"] for u in units] == ["amended", ""]
+    assert units[0]["text"] == "1. Base sentence. Replaced sentence."
+
+
+def test_consolidated_footnote_reference_removed():
+    """Footnote references and their brackets are dropped from consolidated text."""
+    footnote = '(<a href="#E0001" id="src.E0001"><span class="superscript">*1</span></a>)'
+    html = article("102", paragraph("1", f"Regulation (EU) 2019/881 {footnote}, applies."))
+
+    [unit] = parse_consolidated(html)
+
+    assert unit["text"] == "1. Regulation (EU) 2019/881, applies."
+
+
+def test_consolidated_quoted_paragraph_stays_with_intro():
+    """A quoted paragraph of another law, numbered like "‘5.", is not a paragraph of the Act."""
+    html = article(
+        "105",
+        '<p class="norm">In Article 8, the following paragraph is added:</p>'
+        + paragraph("‘5", "Quoted text.’"),
+    )
+
+    units = parse_consolidated(html)
+
+    assert [u["citation"] for u in units] == ["Article 105"]
+    assert units[0]["text"].endswith("‘5. Quoted text.’")

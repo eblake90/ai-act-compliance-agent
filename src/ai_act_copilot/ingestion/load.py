@@ -27,8 +27,17 @@ UNIT_KEYS = (
     "amendment",
     "text",
 )
-TITLE_CLASSES = {"oj-ti-art", "oj-doc-ti", "eli-title"}
-HEADING_CLASSES = {"oj-ti-grseq-1"}
+# Class names in the Official Journal format (oj-*) and the consolidated format (the rest).
+TITLE_CLASSES = {
+    "oj-ti-art",
+    "oj-doc-ti",
+    "eli-title",
+    "title-article-norm",
+    "title-annex-1",
+    "title-annex-2",
+}
+HEADING_CLASSES = {"oj-ti-grseq-1", "title-gr-seq-level-1", "title-gr-seq-level-2"}
+WHOLE_UNIT_AMENDMENTS = {"inserted", "replaced"}
 LABEL = re.compile(r"\(\w+\)|\d+[a-z]?(\.\d+)*")  # (a), (12), 1, 1a, 3.1
 LEADING_NUMBER = re.compile(r"(\d+[a-z]?(?:\.\d+)*)\.\s")  # "1. ", "1a. ", "3.1. "
 
@@ -63,16 +72,27 @@ def parse_original(html: str) -> list[dict[str, str]]:
     return _parse(html, "original")
 
 
+def parse_consolidated(html: str) -> list[dict[str, str]]:
+    """Split the consolidated text into article and annex units, with amendment status.
+
+    Input: the raw XHTML of the consolidated text (the Act with later amendments applied).
+    Output: one unit per article paragraph or point and annex point, marked if amended.
+    Why: answers must reflect the law as it stands now and say which parts were changed.
+    """
+    return _parse(html, "consolidated")
+
+
 def _parse(html: str, version: str) -> list[dict[str, str]]:
     """Walk the page's recitals, articles and annexes and build a unit for each block.
 
     Input: raw XHTML and the version name ("original" or "consolidated").
-    Output: the units in document order.
+    Output: the units in document order, each with its amendment status ("" if none).
     Why: both versions mark recitals, articles and annexes with the same ids
     (rct_N, art_N, anx_N), so one walk serves both.
     """
     soup = BeautifulSoup(html, "html.parser")
-    for marker in soup.select("a > span.oj-note-tag"):  # footnote references like "(15)"
+    # Footnote references: "(15)" in the Official Journal, "(<sup>*4</sup>)" when consolidated.
+    for marker in soup.select('a > span.oj-note-tag, a[href^="#E"] > span.superscript'):
         marker.parent.decompose()
     for block in soup.find_all(["p", "td", "div"]):  # keep words in separate blocks apart
         block.append(" ")
@@ -116,6 +136,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     section=section,
                     citation=citation,
                     source_url=f"{base_url}#{div['id']}",
+                    amendment=_amendment(block),
                     text=_text(*block["elements"]),
                 )
             )
@@ -133,9 +154,10 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     unit_type="annex",
                     number=number,
                     point=block["point"],
-                    title=_text(titles[1]),
+                    title=_text(titles[1]) if len(titles) > 1 else "",
                     citation=", ".join(parts),
                     source_url=f"{base_url}#{div['id']}",
+                    amendment=_amendment(block),
                     text=_text(*block["elements"]),
                 )
             )
@@ -146,17 +168,23 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
 def _blocks(container: Tag) -> list[dict]:
     """Group an article's or annex's direct children into paragraph, point and intro blocks.
 
-    Input: an article or annex div.
-    Output: blocks, each with its paragraph number, point label, section and elements.
+    Input: an article or annex div; titles are skipped.
+    Output: blocks with their paragraph number, point label, section, elements and the ▼ markers
+    found between those elements (a marker just before a new block belongs to no block).
     Why: only direct children count, because amending articles quote other laws whose
     nested paragraph numbers would otherwise clash with the article's own.
     """
     blocks: list[dict] = []
+    markers: list[Tag] = []
     section = heading_point = ""
     for child in container.find_all(recursive=False):
+        if "modref" in child.get("class", []):
+            markers.append(child)
+            continue
         text = _text(child)
         if set(child.get("class", [])) & TITLE_CLASSES or not text:
             continue
+        count = len(blocks)
         is_heading = bool(set(child.get("class", [])) & HEADING_CLASSES)
         label = _label(child)
         if paragraph := _paragraph_number(child):
@@ -175,6 +203,9 @@ def _blocks(container: Tag) -> list[dict]:
             blocks.append(_block(section=section, point=label))
         if not blocks:
             blocks.append(_block(section=section))
+        if len(blocks) == count:
+            blocks[-1]["markers"] += markers
+        markers = []
         blocks[-1]["elements"].append(child)
         blocks[-1]["has_body"] |= not is_heading
     # A heading directly followed by numbered points has no text of its own.
@@ -193,6 +224,7 @@ def _block(paragraph: str = "", point: str = "", section: str = "") -> dict:
         "point": point,
         "section": section,
         "elements": [],
+        "markers": [],
         "has_body": False,
     }
 
@@ -202,11 +234,17 @@ def _paragraph_number(element: Tag) -> str:
 
     Input: one child of an article.
     Output: the number, or "" if the element is not a numbered paragraph.
-    Why: the Official Journal wraps each paragraph in a div with an id like "006.001".
+    Why: the Official Journal gives each paragraph a div id like "006.001"; the consolidated
+    text puts it in a "no-parag" span. Quoted numbers such as "‘5" belong to another law.
     """
-    if element.name == "div" and re.fullmatch(r"\d{3}\.\d{3}", element.get("id", "")):
+    if element.name != "div":
+        return ""
+    if re.fullmatch(r"\d{3}\.\d{3}", element.get("id", "")):
         match = LEADING_NUMBER.match(_text(element))
         return match[1] if match else str(int(element["id"].split(".")[1]))
+    if span := element.find("span", class_="no-parag", recursive=False):
+        number = _text(span).removesuffix(".")
+        return number if re.fullmatch(r"\d+[a-z]?", number) else ""
     return ""
 
 
@@ -215,11 +253,13 @@ def _label(element: Tag) -> str:
 
     Input: one child of an article or annex.
     Output: the label, or "" if the element is not a point.
-    Why: points are laid out as a table (label cell, text cell) or start with a number.
+    Why: points are laid out as a table or grid (label cell, text cell), or start with a number.
     """
     if element.name == "table":
         cells = element.find("tr").find_all("td", recursive=False)
         label = next((_text(cell) for cell in cells[:-1] if _text(cell)), "")
+    elif "grid-list" in element.get("class", []):
+        label = _text(element.find("div", class_="grid-list-column-1"))
     elif element.name == "div":
         match = LEADING_NUMBER.match(_text(element))
         label = match[1] if match else ""
@@ -227,6 +267,37 @@ def _label(element: Tag) -> str:
         return ""
     label = label.removesuffix(".")
     return label if LABEL.fullmatch(label) else ""
+
+
+def _amendment(block: dict) -> str:
+    """Say how a later act changed this block.
+
+    Input: one block of the consolidated text, with its elements and in-between ▼ markers.
+    Output: "inserted" or "replaced" (whole unit), "amended" (only part of it changed),
+    or "" (unchanged since 2024).
+    Why: a ▼ marker covers the text up to the next one, so the marker before the block sets
+    its status unless a marker inside it switches part of the text to another status.
+    """
+    previous = block["elements"][0].find_previous("p", class_="modref")
+    before = _amendment_of(previous) if previous else ""
+    nested = [m for e in block["elements"] for m in e.find_all("p", class_="modref")]
+    inside = [_amendment_of(m) for m in block["markers"] + nested]
+    if before in WHOLE_UNIT_AMENDMENTS and "" not in inside:
+        return before
+    if before in WHOLE_UNIT_AMENDMENTS or any(inside):
+        return "amended"
+    return ""
+
+
+def _amendment_of(marker: Tag) -> str:
+    """Read what one ▼ marker says about the text after it.
+
+    Input: a "modref" paragraph holding the marker link.
+    Output: "inserted", "replaced" or "deleted" for an amending act, "" for the base act.
+    Why: the link title reads "32026R1744: REPLACED" for a change, "32024R1689" for the base act.
+    """
+    title = marker.a.get("title", "") if marker.a else ""
+    return title.partition(": ")[2].lower()
 
 
 def _chapter_section(element: Tag) -> tuple[str, str]:
@@ -267,7 +338,9 @@ def _clean(text: str) -> str:
     """Tidy raw page text.
 
     Input: text taken from the page.
-    Output: the text with single spaces, without amendment markers or deletion rules.
-    Why: markers like "▼M1" and rules like "—————" are layout, not law.
+    Output: single-spaced text without amendment markers, deletion rules or empty brackets.
+    Why: markers like "▼M1", rules like "—————" and the "( )" left by removed footnote
+    references are layout, not law.
     """
+    text = re.sub(r"\s*\(\s*\)", "", text)
     return " ".join(re.sub(r"▼\w*|—{2,}", " ", text).split())
