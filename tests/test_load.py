@@ -1,4 +1,4 @@
-from ai_act_copilot.ingestion.load import parse_consolidated, parse_original
+from ai_act_copilot.ingestion.load import left_out, parse_consolidated, parse_original
 
 
 def point(label: str, text: str) -> str:
@@ -347,3 +347,34 @@ def test_chapter_and_section_names():
     assert orig["section_title"] == "Classification of AI systems as high-risk"
     assert cons["chapter_title"] == "Transparency obligations for EU AI systems"
     assert cons["section_title"] == ""
+
+
+def test_left_out_counts_text_outside_recitals_articles_and_annexes():
+    """Text outside the units is counted by kind; chapter headings and units are not."""
+    html = (
+        '<div id="tit_1"><p class="oj-doc-ti">REGULATION (EU) 2024/1689</p></div>'
+        '<div id="pbl_1"><p class="oj-normal">THE EUROPEAN PARLIAMENT,</p>'
+        '<div id="cit_1"><p class="oj-normal">Having regard to the Treaty,</p></div>'
+        '<div id="rct_1"><table><tr><td><p>(1)</p></td><td><p>Recital.</p></td></tr></table></div>'
+        "</div>"
+        '<div id="enc_1"><div id="cpt_I"><p class="oj-ti-section-1">CHAPTER I</p>'
+        + article("1", paragraph("1", "Text."))
+        + '</div></div><div id="fnp_1"><p class="oj-normal">Done at Brussels.</p></div>'
+        '<p class="oj-note">(1) OJ C 517, 22.12.2021, p. 56.</p>'
+    )
+
+    assert left_out(html) == {
+        "title lines": 1,
+        "preamble lines": 1,
+        "citations": 1,
+        "closing and signature lines": 1,
+        "footnotes": 1,
+    }
+
+
+def test_left_out_warns_about_unknown_text(caplog):
+    """Text of no known kind is counted as "other" and logged, as the layout may have changed."""
+    kinds = left_out('<p class="new-layout">Something new</p>')
+
+    assert kinds["other"] == 1
+    assert "1 blocks of text are of no known kind" in caplog.text

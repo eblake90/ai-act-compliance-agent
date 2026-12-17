@@ -31,13 +31,17 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def ingest() -> None:
-    """Build the search index and print how many chunks each version produced.
+    """Build the search index and print, per version, what was stored and what was left out.
 
     Input: none.
-    Output: none; prints one line per version, such as
-    "original: 932 chunks (623 article, 180 recital, 129 annex)".
-    Why: the counts show at a glance that both versions were parsed and stored in full.
+    Output: none; prints two lines per version, such as
+    "original: 932 chunks (623 article, 180 recital, 129 annex)" and
+    "original: left out on purpose: citations (7), footnotes (58), ...".
+    Why: the counts show at a glance that both versions were stored in full and that only
+    text with no obligations in it was left out.
     """
-    for version, counts in run_ingestion().items():
-        by_type = ", ".join(f"{count} {unit_type}" for unit_type, count in counts.most_common())
-        print(f"{version}: {counts.total()} chunks ({by_type})")
+    for version, (chunks, skipped) in run_ingestion().items():
+        by_type = ", ".join(f"{count} {unit_type}" for unit_type, count in chunks.most_common())
+        print(f"{version}: {chunks.total()} chunks ({by_type})")
+        by_kind = ", ".join(f"{kind} ({count})" for kind, count in skipped.items())
+        print(f"{version}: left out on purpose: {by_kind}")

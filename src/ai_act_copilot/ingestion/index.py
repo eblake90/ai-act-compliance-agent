@@ -13,7 +13,7 @@ from llama_index.embeddings.fastembed import FastEmbedEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
 from ai_act_copilot.config import COLLECTION, EMBED_MODEL, INDEX_DIR, MODEL_DIR, VERSIONS
-from ai_act_copilot.ingestion.load import download, parse_consolidated, parse_original
+from ai_act_copilot.ingestion.load import download, left_out, parse_consolidated, parse_original
 
 logger = logging.getLogger(__name__)
 
@@ -86,11 +86,12 @@ def index_units(
     return len(nodes)
 
 
-def run_ingestion() -> dict[str, Counter[str]]:
+def run_ingestion() -> dict[str, tuple[Counter[str], Counter[str]]]:
     """Build the search index from scratch for both versions of the Act.
 
     Input: none; sources, paths and the embedding model come from config.
-    Output: for each version, the number of units by type (recital, article, annex).
+    Output: for each version, the number of units by type (recital, article, annex) and the
+    number of text blocks left out by kind (footnotes, citations, ...).
     Why: one entry point runs bronze (download) to silver (parse) to gold (index); the model
     is cached in data/models so it is downloaded once.
     """
@@ -99,7 +100,8 @@ def run_ingestion() -> dict[str, Counter[str]]:
     embed_model = FastEmbedEmbedding(model_name=EMBED_MODEL, cache_dir=str(MODEL_DIR))
     counts = {}
     for version, source in VERSIONS.items():
-        units = PARSERS[version](download(source["celex"]).read_text(encoding="utf-8"))
+        html = download(source["celex"]).read_text(encoding="utf-8")
+        units = PARSERS[version](html)
         index_units(units, collection, embed_model)
-        counts[version] = Counter(unit["unit_type"] for unit in units)
+        counts[version] = (Counter(unit["unit_type"] for unit in units), left_out(html))
     return counts

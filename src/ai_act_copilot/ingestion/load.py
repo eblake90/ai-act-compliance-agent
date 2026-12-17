@@ -1,12 +1,16 @@
 """Download the AI Act and parse it into citable units."""
 
+import logging
 import re
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 
 from ai_act_copilot.config import RAW_DIR, VERSIONS
+
+logger = logging.getLogger(__name__)
 
 # EUR-Lex shows scripts a bot check, so we fetch the same official documents from
 # the Publications Office's Cellar service instead.
@@ -43,6 +47,20 @@ WHOLE_UNIT_AMENDMENTS = {"inserted", "replaced"}
 ACRONYMS = {"AI", "EU"}  # kept in capitals when an ALL-CAPS chapter name is put in sentence case
 LABEL = re.compile(r"\(\w+\)|\d+[a-z]?(\.\d+)*")  # (a), (12), 1, 1a, 3.1
 LEADING_NUMBER = re.compile(r"(\d+[a-z]?(?:\.\d+)*)\.\s")  # "1. ", "1a. ", "3.1. "
+# Text outside recitals, articles and annexes, by kind; the first selector that matches wins.
+LEFT_OUT_KINDS = {
+    "footnotes": ".oj-note, .footnote",
+    "citations": "[id^=cit_] *",
+    "preamble lines": "[id^=pbl_] *",
+    "closing and signature lines": "[id^=fnp_] *",
+    "title lines": ".oj-doc-ti, [class^=title-doc]",
+    "disclaimer": ".disclaimer",
+    "amendment list lines": (
+        ".hd-modifiers, [class^=hd-toc], [class^=toc-], .arrow, [class^=title-fam]"
+    ),
+    "page header and footer lines": "[class^=oj-hd], .reference, .oj-separator ~ p",
+}
+CARRIED_HEADINGS = "[id^=cpt_] *"  # chapter and section names, kept on each article
 
 
 def download(celex: str) -> Path:
@@ -83,6 +101,32 @@ def parse_consolidated(html: str) -> list[dict[str, str]]:
     Why: answers must reflect the law as it stands now and say which parts were changed.
     """
     return _parse(html, "consolidated")
+
+
+def left_out(html: str) -> Counter[str]:
+    """Count the blocks of text that are not turned into units, by kind.
+
+    Input: raw XHTML of either version.
+    Output: block counts per kind, such as {"footnotes": 58, "citations": 7, ...}; text that
+    fits no known kind is counted as "other" and logged as a warning.
+    Why: shows on every run that only text with no obligations in it (title, citations,
+    signatures, footnotes) is left out, and flags new page layout that might hide law text.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for box in soup.find_all("div", id=re.compile(r"^(rct|art|anx)_\w+$")):
+        box.decompose()
+    kinds: Counter[str] = Counter()
+    for block in soup.find_all(["p", "td", "li"]):
+        if block.find(["p", "td", "li"]) or not _text(block) or block.css.match(CARRIED_HEADINGS):
+            continue
+        kind = next((k for k, css in LEFT_OUT_KINDS.items() if block.css.match(css)), "other")
+        kinds[kind] += 1
+    if kinds["other"]:
+        logger.warning(
+            "%d blocks of text are of no known kind; the page layout may have changed.",
+            kinds["other"],
+        )
+    return kinds
 
 
 def _parse(html: str, version: str) -> list[dict[str, str]]:
