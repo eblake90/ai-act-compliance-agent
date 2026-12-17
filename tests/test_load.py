@@ -275,14 +275,35 @@ def test_consolidated_marker_between_parts_of_a_paragraph():
     assert units[0]["text"] == "1. Base sentence. Replaced sentence."
 
 
-def test_consolidated_footnote_reference_removed():
-    """Footnote references and their brackets are dropped from consolidated text."""
+def test_original_recital_carries_its_footnote():
+    """A recital keeps the Act's wording and carries the footnote it refers to."""
+    marker = '<a id="ntc7-X" href="#ntr7-X">(<span class="oj-super oj-note-tag">7</span>)</a>'
+    html = (
+        '<div id="rct_10"><table><tr><td><p>(10)</p></td>'
+        f"<td><p>Regulation (EU) 2016/679 {marker}, applies.</p></td></tr></table></div>"
+        '<p class="oj-note"><a id="ntr7-X" href="#ntc7-X">(<span class="oj-super">7</span>)</a>'
+        " Regulation (EU) 2016/679 (General Data Protection Regulation).</p>"
+    )
+
+    [unit] = parse_original(html)
+
+    assert unit["text"] == "Regulation (EU) 2016/679, applies."
+    assert unit["footnotes"] == "Regulation (EU) 2016/679 (General Data Protection Regulation)."
+
+
+def test_consolidated_unit_carries_its_footnote():
+    """In consolidated text the reference and its brackets go and the footnote is carried."""
     footnote = '(<a href="#E0001" id="src.E0001"><span class="superscript">*1</span></a>)'
     html = article("102", paragraph("1", f"Regulation (EU) 2019/881 {footnote}, applies."))
+    html += (
+        '<p class="footnote">(<a href="#src.E0001" id="E0001"><span class="superscript">*1</span>'
+        "</a>) Regulation (EU) 2019/881 (Cybersecurity Act) (OJ L 151).</p>"
+    )
 
     [unit] = parse_consolidated(html)
 
     assert unit["text"] == "1. Regulation (EU) 2019/881, applies."
+    assert unit["footnotes"] == "Regulation (EU) 2019/881 (Cybersecurity Act) (OJ L 151)."
 
 
 def test_consolidated_quoted_paragraph_stays_with_intro():
@@ -350,17 +371,20 @@ def test_chapter_and_section_names():
 
 
 def test_left_out_counts_text_outside_recitals_articles_and_annexes():
-    """Text outside the units is counted by kind; chapter headings and units are not."""
+    """Text outside the units is counted by kind; headings, units and their footnotes are not."""
+    marker = '<a href="#ntr2-X">(<span class="oj-note-tag">2</span>)</a>'
     html = (
         '<div id="tit_1"><p class="oj-doc-ti">REGULATION (EU) 2024/1689</p></div>'
         '<div id="pbl_1"><p class="oj-normal">THE EUROPEAN PARLIAMENT,</p>'
         '<div id="cit_1"><p class="oj-normal">Having regard to the Treaty,</p></div>'
-        '<div id="rct_1"><table><tr><td><p>(1)</p></td><td><p>Recital.</p></td></tr></table></div>'
+        '<div id="rct_1"><table><tr><td><p>(1)</p></td>'
+        f"<td><p>Recital {marker}.</p></td></tr></table></div>"
         "</div>"
         '<div id="enc_1"><div id="cpt_I"><p class="oj-ti-section-1">CHAPTER I</p>'
         + article("1", paragraph("1", "Text."))
         + '</div></div><div id="fnp_1"><p class="oj-normal">Done at Brussels.</p></div>'
-        '<p class="oj-note">(1) OJ C 517, 22.12.2021, p. 56.</p>'
+        '<p class="oj-note"><a id="ntr1-X">(1)</a> OJ C 517, 22.12.2021, p. 56.</p>'
+        '<p class="oj-note"><a id="ntr2-X">(2)</a> Regulation (EU) 2016/679.</p>'
     )
 
     assert left_out(html) == {

@@ -87,3 +87,17 @@ def test_to_node_adds_chapter_and_section_line():
         "Chapter III: High-risk AI systems, Section 1: Classification of AI systems as high-risk",
     ]
     assert to_node(unit("Recital 1", "Text.")).text == "Recital 1\nText."
+
+
+def test_to_node_ends_with_footnotes_line():
+    """A unit's footnotes become the last line of the node text, not metadata."""
+    recital = unit("Recital 10", "Regulation (EU) 2016/679 applies.")
+    recital["footnotes"] = "Regulation (EU) 2016/679 (General Data Protection Regulation)."
+
+    node = to_node(recital)
+
+    assert node.text.splitlines()[-1] == (
+        "Footnotes: Regulation (EU) 2016/679 (General Data Protection Regulation)."
+    )
+    assert "footnotes" not in node.metadata
+    assert to_node(unit("Recital 1", "Text.")).text == "Recital 1\nText."

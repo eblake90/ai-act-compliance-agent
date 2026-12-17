@@ -32,6 +32,7 @@ UNIT_KEYS = (
     "source_url",
     "amendment",
     "text",
+    "footnotes",
 )
 # Class names in the Official Journal format (oj-*) and the consolidated format (the rest).
 TITLE_CLASSES = {
@@ -47,9 +48,13 @@ WHOLE_UNIT_AMENDMENTS = {"inserted", "replaced"}
 ACRONYMS = {"AI", "EU"}  # kept in capitals when an ALL-CAPS chapter name is put in sentence case
 LABEL = re.compile(r"\(\w+\)|\d+[a-z]?(\.\d+)*")  # (a), (12), 1, 1a, 3.1
 LEADING_NUMBER = re.compile(r"(\d+[a-z]?(?:\.\d+)*)\.\s")  # "1. ", "1a. ", "3.1. "
+UNIT_BOX = re.compile(r"^(rct|art|anx)_\w+$")  # ids of recital, article and annex divs
+# Footnote references: "(15)" in the Official Journal, "(<sup>*4</sup>)" when consolidated.
+FOOTNOTE_MARKERS = 'a > span.oj-note-tag, a[href^="#E"] > span.superscript'
+FOOTNOTES = ".oj-note, .footnote"
 # Text outside recitals, articles and annexes, by kind; the first selector that matches wins.
 LEFT_OUT_KINDS = {
-    "footnotes": ".oj-note, .footnote",
+    "footnotes": FOOTNOTES,
     "citations": "[id^=cit_] *",
     "preamble lines": "[id^=pbl_] *",
     "closing and signature lines": "[id^=fnp_] *",
@@ -107,17 +112,22 @@ def left_out(html: str) -> Counter[str]:
     """Count the blocks of text that are not turned into units, by kind.
 
     Input: raw XHTML of either version.
-    Output: block counts per kind, such as {"footnotes": 58, "citations": 7, ...}; text that
+    Output: block counts per kind, such as {"footnotes": 3, "citations": 7, ...}; text that
     fits no known kind is counted as "other" and logged as a warning.
     Why: shows on every run that only text with no obligations in it (title, citations,
     signatures, footnotes) is left out, and flags new page layout that might hide law text.
+    Footnotes cited from a recital, article or annex are kept on that unit, so not counted.
     """
     soup = BeautifulSoup(html, "html.parser")
-    for box in soup.find_all("div", id=re.compile(r"^(rct|art|anx)_\w+$")):
+    boxes = soup.find_all("div", id=UNIT_BOX)
+    carried = {_note_id(marker) for box in boxes for marker in box.select(FOOTNOTE_MARKERS)}
+    for box in boxes:
         box.decompose()
     kinds: Counter[str] = Counter()
     for block in soup.find_all(["p", "td", "li"]):
         if block.find(["p", "td", "li"]) or not _text(block) or block.css.match(CARRIED_HEADINGS):
+            continue
+        if block.css.match(FOOTNOTES) and block.a and block.a.get("id") in carried:
             continue
         kind = next((k for k, css in LEFT_OUT_KINDS.items() if block.css.match(css)), "other")
         kinds[kind] += 1
@@ -138,9 +148,11 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
     (rct_N, art_N, anx_N), so one walk serves both.
     """
     soup = BeautifulSoup(html, "html.parser")
-    # Footnote references: "(15)" in the Official Journal, "(<sup>*4</sup>)" when consolidated.
-    for marker in soup.select('a > span.oj-note-tag, a[href^="#E"] > span.superscript'):
-        marker.parent.decompose()
+    notes = _footnotes(soup)
+    # Swap each footnote reference for an empty tag that remembers which footnote it points to,
+    # so the unit's text keeps only the Act's wording and the unit can still carry the note.
+    for marker in soup.select(FOOTNOTE_MARKERS):
+        marker.parent.replace_with(soup.new_tag("sup", attrs={"data-note": _note_id(marker)}))
     for block in soup.find_all(["p", "td", "div"]):  # keep words in separate blocks apart
         block.append(" ")
     base_url = VERSIONS[version]["url"]
@@ -157,6 +169,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                 citation=f"Recital {number}",
                 source_url=f"{base_url}#{div['id']}",
                 text=_text(cells[-1]),
+                footnotes=_cited(notes, cells[-1]),
             )
         )
 
@@ -187,6 +200,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     source_url=f"{base_url}#{div['id']}",
                     amendment=_amendment(block),
                     text=_text(*block["elements"]),
+                    footnotes=_cited(notes, *block["elements"]),
                 )
             )
 
@@ -210,10 +224,48 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     source_url=f"{base_url}#{div['id']}",
                     amendment=_amendment(block),
                     text=_text(*block["elements"]),
+                    footnotes=_cited(notes, *block["elements"]),
                 )
             )
 
     return units
+
+
+def _footnotes(soup: BeautifulSoup) -> dict[str, str]:
+    """Collect the footnotes printed below the Act's text.
+
+    Input: the parsed page.
+    Output: footnote text by the id its references point to, such as {"ntr7-...": "Regulation
+    (EU) 2016/679 ... (General Data Protection Regulation) (OJ L 119, 4.5.2016, p. 1)."}.
+    Why: footnotes give the full title of acts the text names only by number; footnotes inside
+    an article (in text it quotes) are part of that article's text already, so are skipped.
+    """
+    notes = {}
+    for note in soup.select(FOOTNOTES):
+        if note.a and not note.find_parent("div", id=UNIT_BOX):
+            notes[note.a.get("id")] = re.sub(r"^\(\s*[\w*]+\s*\)\s*", "", _text(note))
+    return notes
+
+
+def _note_id(marker: Tag) -> str:
+    """Read which footnote a reference points to.
+
+    Input: the label span of a footnote reference, inside its link.
+    Output: the footnote's id, such as "ntr7-L_202401689EN.000101-E0007" or "E0001".
+    Why: in both formats the reference link's href is "#" plus the footnote's own link id.
+    """
+    return marker.parent.get("href", "").removeprefix("#")
+
+
+def _cited(notes: dict[str, str], *elements: Tag) -> str:
+    """Join the footnotes that the elements refer to.
+
+    Input: all footnotes by id, and the HTML elements of one unit.
+    Output: the footnote texts in order of reference, separated by " | ", or "" if none.
+    Why: the unit keeps the Act's wording as it is, and carries its notes separately.
+    """
+    ids = [sup["data-note"] for element in elements for sup in element.select("sup[data-note]")]
+    return " | ".join(dict.fromkeys(notes[id_] for id_ in ids if id_ in notes))
 
 
 def _blocks(container: Tag) -> list[dict]:
@@ -419,9 +471,11 @@ def _clean(text: str) -> str:
     """Tidy raw page text.
 
     Input: text taken from the page.
-    Output: single-spaced text without amendment markers, deletion rules or empty brackets.
-    Why: markers like "▼M1", rules like "—————" and the "( )" left by removed footnote
+    Output: single-spaced text without amendment markers, deletion rules, empty brackets or
+    spaces before a comma or full stop.
+    Why: markers like "▼M1", rules like "—————" and the "( )" or " ," left by removed footnote
     references are layout, not law.
     """
     text = re.sub(r"\s*\(\s*\)", "", text)
-    return " ".join(re.sub(r"▼\w*|—{2,}", " ", text).split())
+    text = " ".join(re.sub(r"▼\w*|—{2,}", " ", text).split())
+    return re.sub(r" (?=[,.])", "", text)

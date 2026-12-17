@@ -28,10 +28,11 @@ def to_node(unit: dict[str, str]) -> TextNode:
 
     Input: one parsed unit.
     Output: a node with id "version:citation"; its text is "citation: title", then
-    "Chapter III: name, Section 1: name" for articles, then the unit's text. The other fields
-    are metadata that is stored but not embedded.
+    "Chapter III: name, Section 1: name" for articles, then the unit's text, then
+    "Footnotes: ..." if it cites any. The other fields are metadata, stored but not embedded.
     Why: a stable id lets a rebuild replace the chunk, and the citation and chapter in the text
-    help a search for "Article 6" or "high-risk AI systems" find it.
+    help a search for "Article 6" or "high-risk AI systems" find it. Footnotes give the full
+    names of acts the text cites by number, such as "General Data Protection Regulation".
     """
     heading = f"{unit['citation']}: {unit['title']}" if unit["title"] else unit["citation"]
     place = [
@@ -44,10 +45,13 @@ def to_node(unit: dict[str, str]) -> TextNode:
     ]
     if place:
         heading += "\n" + ", ".join(place)
-    metadata = {key: value for key, value in unit.items() if key != "text"}
+    text = f"{heading}\n{unit['text']}"
+    if unit["footnotes"]:
+        text += f"\nFootnotes: {unit['footnotes']}"
+    metadata = {key: value for key, value in unit.items() if key not in ("text", "footnotes")}
     return TextNode(
         id_=f"{unit['version']}:{unit['citation']}",
-        text=f"{heading}\n{unit['text']}",
+        text=text,
         metadata=metadata,
         excluded_embed_metadata_keys=list(metadata),
     )
