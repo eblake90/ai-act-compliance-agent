@@ -447,6 +447,115 @@ def test_consolidated_document_unit_holds_disclaimer_title_and_amending_act():
     assert left_out(html) == {"amendment list headings and markers": 3}
 
 
+def longer_than(characters: int):
+    """Stand in for the model's length check: a unit is too long past this many characters."""
+    return lambda unit: len(unit["text"]) > characters
+
+
+LONG_PARAGRAPH = (
+    '<div id="art_5"><div class="eli-title" id="art_5.tit_1"><p>Prohibited practices</p></div>'
+    '<div id="005.001"><p class="oj-normal">1. The following shall be prohibited:</p>'
+    + point("(a)", "manipulation;")
+    + point("(b)", "scoring, except where: " + point("(i)", "allowed;"))
+    + '<p class="oj-normal">Point (b) applies from 2025.</p></div></div>'
+)
+LONG_RECITAL = (
+    '<div id="rct_9"><table><tr><td><p>(9)</p></td><td><p>First sentence on rules. '
+    'Second sentence citing Regulation (EU) 2016/679 <a href="#ntr1-X">'
+    '(<span class="oj-note-tag">1</span>)</a>. Third sentence ends it.</p></td></tr></table></div>'
+    '<p class="oj-note"><a id="ntr1-X">(1)</a> Regulation (EU) 2016/679 (GDPR).</p>'
+)
+
+
+def test_long_paragraph_split_by_points_with_intro_in_each():
+    """Each top-level point becomes a piece led by the intro; sub-points and later text stay."""
+    units = parse_original(LONG_PARAGRAPH, longer_than(110))
+
+    assert [u["citation"] for u in units] == ["Article 5(1), point (a)", "Article 5(1), point (b)"]
+    assert [(u["parent"], u["part"], u["point"]) for u in units] == [
+        ("Article 5(1)", "1", "(a)"),
+        ("Article 5(1)", "2", "(b)"),
+    ]
+    assert units[0]["text"] == "1. The following shall be prohibited: (a) manipulation;"
+    assert units[1]["text"] == (
+        "1. The following shall be prohibited: (b) scoring, except where: (i) allowed; "
+        "Point (b) applies from 2025."
+    )
+
+
+def test_consolidated_points_get_their_own_amendment_status():
+    """In consolidated text each piece takes the status of the ▼ marker that covers it."""
+    body = (
+        '<p class="norm">The following shall be prohibited:</p>'
+        + grid_point("(a)", "manipulation;")
+        + modref("32026R1744: INSERTED")
+        + grid_point("(b)", "scraping of faces;")
+    )
+
+    units = parse_consolidated(article("5", paragraph("1", body)), longer_than(60))
+
+    assert [u["citation"] for u in units] == ["Article 5(1), point (a)", "Article 5(1), point (b)"]
+    assert [u["amendment"] for u in units] == ["", "inserted"]
+    assert units[1]["text"] == "1. The following shall be prohibited: (b) scraping of faces;"
+
+
+def test_long_recital_split_by_sentences_keeps_its_citation():
+    """A unit with no points is split between sentences; each piece keeps only its footnotes."""
+    units = parse_original(LONG_RECITAL, longer_than(80))
+
+    assert [(u["citation"], u["parent"], u["part"]) for u in units] == [
+        ("Recital 9", "Recital 9", "1"),
+        ("Recital 9", "Recital 9", "2"),
+    ]
+    assert (
+        units[0]["text"]
+        == "First sentence on rules. Second sentence citing Regulation (EU) 2016/679."
+    )
+    assert units[0]["footnotes"] == "Regulation (EU) 2016/679 (GDPR)."
+    assert units[1]["text"] == "Third sentence ends it."
+    assert units[1]["footnotes"] == ""
+
+
+def test_sentence_split_keeps_a_back_reference_with_the_sentence_before():
+    """A sentence opening with "Such" or "In that case" is not cut off from the one before."""
+    html = (
+        '<div id="rct_7"><table><tr><td><p>(7)</p></td><td><p>Rules apply to providers. '
+        "Deployers follow instructions. Such deployers keep logs.</p></td></tr></table></div>"
+    )
+
+    units = parse_original(html, longer_than(60))
+
+    assert [u["text"] for u in units] == [
+        "Rules apply to providers.",
+        "Deployers follow instructions. Such deployers keep logs.",
+    ]
+
+
+def test_sentence_split_keeps_the_paragraph_number_with_its_sentence():
+    """The "2." that numbers a paragraph is not a sentence end, so it is never a piece alone."""
+    html = (
+        '<div id="art_4"><div class="eli-title" id="art_4.tit_1"><p>Duties</p></div>'
+        '<div id="004.002"><p class="oj-normal">2. Providers comply. Deployers comply.</p></div></div>'
+    )
+
+    units = parse_original(html, longer_than(18))
+
+    assert [u["text"] for u in units] == ["2. Providers comply.", "Deployers comply."]
+
+
+def test_pieces_rebuild_the_exact_text_of_their_unit():
+    """Joining a unit's pieces, with the repeated intro taken out, gives back its exact text."""
+    for html, too_long in [(LONG_PARAGRAPH, longer_than(110)), (LONG_RECITAL, longer_than(80))]:
+        [whole] = parse_original(html)
+        pieces = parse_original(html, too_long)
+        intro = "1. The following shall be prohibited:" if whole["unit_type"] == "article" else ""
+        rest = [piece["text"].removeprefix(intro).strip() for piece in pieces]
+
+        assert len(pieces) == 2
+        assert " ".join(filter(None, [intro, *rest])) == whole["text"]
+        assert parse_original(html, longer_than(10_000)) == [whole]
+
+
 def test_left_out_warns_about_unknown_text(caplog):
     """Text of no known kind is counted as "other" and logged, as the layout may have changed."""
     kinds = left_out('<p class="new-layout">Something new</p>')

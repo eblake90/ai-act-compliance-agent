@@ -12,6 +12,11 @@ from ai_act_copilot.ingestion.load import UNIT_KEYS
 EMBED = MockEmbedding(embed_dim=8)
 
 
+def words(text: str) -> int:
+    """Stand in for the model's token counter: one token per word."""
+    return len(text.split())
+
+
 def unit(citation: str, text: str = "Some text.", title: str = "") -> dict[str, str]:
     """Return a minimal unit with every key in UNIT_KEYS, as the parser would."""
     fields = {"version": "original", "unit_type": "article", "citation": citation}
@@ -40,16 +45,16 @@ def test_index_twice_no_duplicates(collection):
     """Indexing the same units twice leaves one chunk per unit."""
     units = [unit("Recital 1"), unit("Recital 2"), unit("Article 6(1)")]
 
-    index_units(units, collection, EMBED)
-    index_units(units, collection, EMBED)
+    index_units(units, collection, EMBED, words)
+    index_units(units, collection, EMBED, words)
 
     assert collection.count() == 3
 
 
 def test_reindex_replaces_changed_text(collection):
     """A rebuild stores the new wording, not the old one Chroma would otherwise keep."""
-    index_units([unit("Article 6(1)", "Old wording.")], collection, EMBED)
-    index_units([unit("Article 6(1)", "New wording.")], collection, EMBED)
+    index_units([unit("Article 6(1)", "Old wording.")], collection, EMBED, words)
+    index_units([unit("Article 6(1)", "New wording.")], collection, EMBED, words)
 
     [document] = collection.get(ids=["original:Article 6(1)"])["documents"]
     assert "New wording." in document
@@ -58,7 +63,7 @@ def test_reindex_replaces_changed_text(collection):
 def test_duplicate_citations_raise(collection):
     """Two units with the same citation raise before anything is written."""
     with pytest.raises(ValueError, match="Article 6"):
-        index_units([unit("Article 6"), unit("Article 6")], collection, EMBED)
+        index_units([unit("Article 6"), unit("Article 6")], collection, EMBED, words)
     assert collection.count() == 0
 
 
@@ -71,9 +76,9 @@ def test_embedding_text_is_heading_and_text_only():
 
 def test_long_chunks_logged(collection, caplog):
     """Chunks too long for the embedding model are counted in a warning."""
-    index_units([unit("Article 5(1)", "word " * 400)], collection, EMBED)
+    index_units([unit("Article 5(1)", "word " * 600)], collection, EMBED, words)
 
-    assert "original: 1 chunks over 380 words will be cut short" in caplog.text
+    assert "original: 1 chunks have text over 512 tokens that will be cut short" in caplog.text
 
 
 def test_to_node_adds_chapter_and_section_line():
@@ -101,3 +106,16 @@ def test_to_node_ends_with_footnotes_line():
     )
     assert "footnotes" not in node.metadata
     assert to_node(unit("Recital 1", "Text.")).text == "Recital 1\nText."
+
+
+def test_to_node_names_the_pieces_of_a_split_unit():
+    """Pieces get ids "version:parent, part N"; a sentence piece also shows its part number."""
+    recital = unit("Recital 9", "Second half.") | {"parent": "Recital 9", "part": "2"}
+    point = unit("Article 5(1), point (f)", "1. Prohibited: (f) emotion recognition.")
+    point |= {"parent": "Article 5(1)", "part": "8"}
+
+    assert to_node(recital).id_ == "original:Recital 9, part 2"
+    assert to_node(recital).text.startswith("Recital 9 (part 2)\n")
+    assert to_node(point).id_ == "original:Article 5(1), part 8"
+    assert to_node(point).text.startswith("Article 5(1), point (f)\n")
+    assert to_node(point).metadata["parent"] == "Article 5(1)"

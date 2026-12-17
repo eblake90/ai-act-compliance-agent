@@ -1,9 +1,11 @@
 """Download the AI Act and parse it into citable units."""
 
+import copy
 import logging
 import re
 import urllib.request
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
@@ -33,6 +35,8 @@ UNIT_KEYS = (
     "amendment",
     "text",
     "footnotes",
+    "parent",
+    "part",
 )
 # Class names in the Official Journal format (oj-*) and the consolidated format (the rest).
 TITLE_CLASSES = {
@@ -68,6 +72,16 @@ OUTSIDE_KINDS = {
 # Kinds kept in the document information unit; the other kinds are left out.
 DOCUMENT_KINDS = {"citations", "closing lines", "title lines", "disclaimer", "amending acts"}
 CARRIED_HEADINGS = "[id^=cpt_] *"  # chapter and section names, kept on each article
+# A full stop, then a capital or opening mark; not the "1." or "10a." that numbers a paragraph.
+SENTENCE_END = re.compile(r"(?<!^\d)(?<!^\d\d)(?<!^\d[a-z])(?<!^\d\d[a-z])\.\s+(?=[A-Z‘“(])")
+NOTE_MARK = re.compile(r"⟦([^⟧]*)⟧")  # a footnote reference while a long unit is being split
+# Sentence openers that point back to the sentence before ("Such AI systems", "In that case"),
+# so a long unit is not cut just before them. "This Regulation" and "It is" do not point back.
+BACK_REFERENCE = re.compile(
+    r"(?:This(?! (?:Regulation|Article|Chapter|Section|paragraph|subparagraph)\b)"
+    r"|That|These|Those|Such|Its|They|Their"
+    r"|In (?:that|this|those|such)|To (?:that end|this end|inform this))\b"
+)
 
 
 def download(celex: str) -> Path:
@@ -90,24 +104,32 @@ def download(celex: str) -> Path:
     return path
 
 
-def parse_original(html: str) -> list[dict[str, str]]:
+def parse_original(
+    html: str, too_long: Callable[[dict[str, str]], bool] | None = None
+) -> list[dict[str, str]]:
     """Split the Official Journal text into recital, article and annex units.
 
-    Input: the raw XHTML of the Act as published.
-    Output: one unit per recital, article paragraph or point, and annex point.
+    Input: the raw XHTML of the Act as published, and optionally a check that says whether a
+    unit is too long to embed.
+    Output: one unit per recital, article paragraph or point, and annex point; a unit that is
+    too long is replaced by linked pieces.
     Why: one chunk per legal unit gives exact citations such as "Article 6(1)".
     """
-    return _parse(html, "original")
+    return _parse(html, "original", too_long)
 
 
-def parse_consolidated(html: str) -> list[dict[str, str]]:
+def parse_consolidated(
+    html: str, too_long: Callable[[dict[str, str]], bool] | None = None
+) -> list[dict[str, str]]:
     """Split the consolidated text into article and annex units, with amendment status.
 
-    Input: the raw XHTML of the consolidated text (the Act with later amendments applied).
-    Output: one unit per article paragraph or point and annex point, marked if amended.
+    Input: the raw XHTML of the consolidated text (the Act with later amendments applied),
+    and optionally a check that says whether a unit is too long to embed.
+    Output: one unit per article paragraph or point and annex point, marked if amended; a unit
+    that is too long is replaced by linked pieces.
     Why: answers must reflect the law as it stands now and say which parts were changed.
     """
-    return _parse(html, "consolidated")
+    return _parse(html, "consolidated", too_long)
 
 
 def left_out(html: str) -> Counter[str]:
@@ -137,10 +159,12 @@ def left_out(html: str) -> Counter[str]:
     return kinds
 
 
-def _parse(html: str, version: str) -> list[dict[str, str]]:
+def _parse(
+    html: str, version: str, too_long: Callable[[dict[str, str]], bool] | None
+) -> list[dict[str, str]]:
     """Walk the page's recitals, articles and annexes and build a unit for each block.
 
-    Input: raw XHTML and the version name ("original" or "consolidated").
+    Input: raw XHTML, the version name ("original" or "consolidated") and the length check.
     Output: the units in document order, each with its amendment status ("" if none).
     Why: both versions mark recitals, articles and annexes with the same ids
     (rct_N, art_N, anx_N), so one walk serves both.
@@ -174,7 +198,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
     for div in soup.find_all("div", id=re.compile(r"^rct_\d+$")):
         number = div["id"].removeprefix("rct_")
         cells = div.find("tr").find_all("td", recursive=False)
-        units.append(
+        units += _fit(
             _unit(
                 version=version,
                 unit_type="recital",
@@ -183,7 +207,10 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                 source_url=f"{base_url}#{div['id']}",
                 text=_text(cells[-1]),
                 footnotes=_cited(notes, cells[-1]),
-            )
+            ),
+            [cells[-1]],
+            notes,
+            too_long,
         )
 
     for div in soup.find_all("div", id=re.compile(r"^art_\w+$")):
@@ -197,7 +224,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                 citation = f"Article {number}, point {block['point']}"
             else:
                 citation = f"Article {number}"
-            units.append(
+            units += _fit(
                 _unit(
                     version=version,
                     unit_type="article",
@@ -214,7 +241,10 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     amendment=_amendment(block),
                     text=_text(*block["elements"]),
                     footnotes=_cited(notes, *block["elements"]),
-                )
+                ),
+                block["elements"],
+                notes,
+                too_long,
             )
 
     for div in soup.find_all("div", id=re.compile(r"^anx_\w+$")):
@@ -225,7 +255,7 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
             parts = [f"Annex {number}"]
             parts += [f"Section {block['section']}"] if block["section"] else []
             parts += [f"point {block['point']}"] if block["point"] else []
-            units.append(
+            units += _fit(
                 _unit(
                     version=version,
                     unit_type="annex",
@@ -238,10 +268,229 @@ def _parse(html: str, version: str) -> list[dict[str, str]]:
                     amendment=_amendment(block),
                     text=_text(*block["elements"]),
                     footnotes=_cited(notes, *block["elements"]),
-                )
+                ),
+                block["elements"],
+                notes,
+                too_long,
             )
 
     return units
+
+
+def _fit(
+    unit: dict[str, str],
+    elements: list[Tag],
+    notes: dict[str, str],
+    too_long: Callable[[dict[str, str]], bool] | None,
+) -> list[dict[str, str]]:
+    """Split a unit that is too long to embed into linked pieces.
+
+    Input: a unit, its HTML elements, all footnotes by id, and the length check (None: never
+    split).
+    Output: [unit] if it fits; else its pieces in order, each with "parent" (the unit's
+    citation) and "part" ("1", "2", ...).
+    Why: the embedding model reads only the start of a long text, so the rest could not be
+    found; pieces keep every word searchable, and the parent link lets the whole unit be
+    rebuilt for the reader.
+    """
+    if too_long is None or not too_long(unit):
+        return [unit]
+    pieces = []
+    for piece, piece_elements in _split_points(unit, elements, notes) or [(unit, elements)]:
+        if too_long(piece):
+            pieces += _split_sentences(piece, piece_elements, notes, too_long)
+        else:
+            pieces.append(piece)
+    if len(pieces) == 1:
+        return pieces
+    return [
+        piece | {"parent": unit["citation"], "part": str(n)} for n, piece in enumerate(pieces, 1)
+    ]
+
+
+def _split_points(
+    unit: dict[str, str], elements: list[Tag], notes: dict[str, str]
+) -> list[tuple[dict[str, str], list[Tag]]]:
+    """Split a unit into one piece per top-level lettered point, each led by the intro.
+
+    Input: a unit, its HTML elements and all footnotes by id.
+    Output: (piece, its elements) pairs, such as "Article 5(1), point (f)" with the text
+    "1. The following AI practices shall be prohibited: (f) ..."; [] if the unit has fewer than
+    two points or the pieces would not add up to the unit's exact text.
+    Why: a point is the smallest part a lawyer cites, and the intro says what the point is for.
+    Sub-points stay in their point; text after a point stays with that point.
+    """
+    items = [item for element in elements for item in _flatten(element)]
+    starts = [n for n, item in enumerate(items) if isinstance(item, Tag) and _is_point(item)]
+    if len(starts) < 2 or not all(isinstance(item, Tag) for item in items):
+        return []
+    intro = items[: starts[0]]
+    intro_text = _text(*intro)
+    pieces, texts = [], [intro_text]
+    for start, end in zip(starts, starts[1:] + [len(items)], strict=True):
+        group = items[start:end]
+        while _is_marker(group[-1]):  # a marker just before the next point belongs to that point
+            group.pop()
+        body = [item for item in group if not _is_marker(item)]
+        markers = [item for item in group if _is_marker(item)]
+        label = _label(body[0])
+        texts.append(_text(*body))
+        piece = unit | {
+            "point": unit["point"] + label,
+            "citation": unit["citation"] + label
+            if unit["point"]
+            else f"{unit['citation']}, point {label}",
+            "text": " ".join(filter(None, [intro_text, texts[-1]])),
+            "amendment": _amendment({"elements": body, "markers": markers}),
+            "footnotes": _cited(notes, *intro, *body),
+        }
+        pieces.append((piece, intro + body))
+    if " ".join(filter(None, texts)) != unit["text"]:
+        return []
+    return pieces
+
+
+def _split_sentences(
+    unit: dict[str, str],
+    elements: list[Tag],
+    notes: dict[str, str],
+    too_long: Callable[[dict[str, str]], bool],
+) -> list[dict[str, str]]:
+    """Split a unit's text at sentence ends into the fewest balanced pieces that fit.
+
+    Input: a unit with no points to split by (or one point that is still too long), its HTML
+    elements, all footnotes by id and the length check.
+    Output: the pieces, each with the unit's citation and the footnotes its own text cites;
+    [unit] if it has one sentence or the pieces would not add up to the unit's exact text.
+    Why: a sentence is never cut, so every piece reads as the Act's own words, and a sentence
+    that points back ("Such AI systems ...") stays with the one before it unless that cannot fit.
+    """
+    marked = _marked_text(*elements)
+    ends = [match.end() for match in SENTENCE_END.finditer(marked)]
+    sentences = [marked[a:b].strip() for a, b in zip([0, *ends], [*ends, len(marked)], strict=True)]
+    for candidates in (_keep_together(sentences), sentences):
+        pieces = _fewest_pieces(unit, candidates, notes, too_long)
+        if not any(too_long(piece) for piece in pieces):
+            break
+    if " ".join(piece["text"] for piece in pieces) != unit["text"]:
+        return [unit]
+    return pieces
+
+
+def _keep_together(sentences: list[str]) -> list[str]:
+    """Join each sentence that points back to the one before it onto that sentence.
+
+    Input: the sentences of a unit in order.
+    Output: the same text in fewer or equal items, none starting with a BACK_REFERENCE opener.
+    Why: a piece that opens with "In that case" or "Such AI systems" cannot be understood alone.
+    """
+    kept: list[str] = []
+    for sentence in sentences:
+        if kept and BACK_REFERENCE.match(sentence):
+            kept[-1] += " " + sentence
+        else:
+            kept.append(sentence)
+    return kept
+
+
+def _fewest_pieces(
+    unit: dict[str, str],
+    sentences: list[str],
+    notes: dict[str, str],
+    too_long: Callable[[dict[str, str]], bool],
+) -> list[dict[str, str]]:
+    """Group sentences into the fewest balanced pieces that fit.
+
+    Input: a unit, its sentences with footnote references marked, all footnotes by id and the
+    length check.
+    Output: the pieces, each with the footnotes its own text cites; [unit] for one sentence. If
+    no grouping fits, one piece per sentence.
+    Why: fewer pieces keep more context together in each one.
+    """
+    if len(sentences) < 2:
+        return [unit]
+    groupings = [_balanced(sentences, count) for count in range(2, len(sentences) + 1)]
+    for groups in [*groupings, sentences]:
+        pieces = [
+            unit
+            | {
+                "text": _clean(NOTE_MARK.sub("", group)),
+                "footnotes": " | ".join(
+                    dict.fromkeys(notes[id_] for id_ in NOTE_MARK.findall(group) if id_ in notes)
+                ),
+            }
+            for group in groups
+        ]
+        if not any(too_long(piece) for piece in pieces):
+            break
+    return pieces
+
+
+def _balanced(sentences: list[str], count: int) -> list[str]:
+    """Join consecutive sentences into about `count` groups of similar length.
+
+    Input: the sentences in order and the number of groups wanted.
+    Output: the groups' texts, at most `count` of them.
+    Why: even pieces keep each one well inside the embedding limit.
+    """
+    total = sum(len(sentence.split()) for sentence in sentences)
+    groups: list[list[str]] = [[]]
+    done = 0
+    for sentence in sentences:
+        if groups[-1] and len(groups) < count and done >= total * len(groups) / count:
+            groups.append([])
+        groups[-1].append(sentence)
+        done += len(sentence.split())
+    return [" ".join(group) for group in groups]
+
+
+def _flatten(element: Tag) -> list:
+    """List the parts of an element down to its top-level points.
+
+    Input: one HTML element of a unit.
+    Output: the element itself if it holds no points; otherwise its children, opened up until
+    each top-level point is its own item (loose text is kept as a string).
+    Why: points sit nested inside the paragraph, in a different wrapper in each version.
+    """
+    if not isinstance(element, Tag):
+        return [element] if element.strip() else []
+    if _is_point(element) or not any(_is_point(tag) for tag in element.find_all(["table", "div"])):
+        return [element]
+    return [item for child in element.children for item in _flatten(child)]
+
+
+def _is_point(element: Tag) -> bool:
+    """Say whether an element is a lettered point, such as "(a)", laid out as a table or grid.
+
+    Input: one HTML element.
+    Output: True for a point.
+    Why: these are the places where a long paragraph can be split.
+    """
+    is_layout = element.name == "table" or "grid-list" in element.get("class", [])
+    return is_layout and _label(element).startswith("(")
+
+
+def _is_marker(element: Tag) -> bool:
+    """Say whether an element is a ▼ amendment marker.
+
+    Input: one HTML element.
+    Output: True for a "modref" paragraph.
+    Why: markers carry no text but set the amendment status of what follows them.
+    """
+    return "modref" in element.get("class", [])
+
+
+def _marked_text(*elements: Tag) -> str:
+    """Join the elements' text with each footnote reference shown as ⟦footnote id⟧.
+
+    Input: one or more HTML elements.
+    Output: their clean text with the references left in.
+    Why: when a unit is split by sentences, each piece must carry only the footnotes it cites.
+    """
+    copies = [copy.copy(element) for element in elements]
+    for sup in (sup for element in copies for sup in element.select("sup[data-note]")):
+        sup.string = f"⟦{sup['data-note']}⟧"
+    return _text(*copies)
 
 
 def _outside_blocks(soup: BeautifulSoup) -> list[Tag]:
