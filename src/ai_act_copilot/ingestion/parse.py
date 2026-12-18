@@ -1,23 +1,16 @@
-"""Download the AI Act and parse it into citable units."""
+"""Parse the downloaded AI Act into citable units."""
 
 import copy
 import logging
 import re
-import urllib.request
 from collections import Counter
 from collections.abc import Callable
-from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 
-from ai_act_copilot.config import RAW_DIR, VERSIONS
+from ai_act_copilot.config import VERSIONS
 
 logger = logging.getLogger(__name__)
-
-# EUR-Lex shows scripts a bot check, so we fetch the same official documents from
-# the Publications Office's Cellar service instead.
-CELLAR_URL = "https://publications.europa.eu/resource/celex/{celex}"
-HEADERS = {"Accept": "application/xhtml+xml", "Accept-Language": "eng"}
 
 UNIT_KEYS = (
     "version",
@@ -82,26 +75,6 @@ BACK_REFERENCE = re.compile(
     r"|That|These|Those|Such|Its|They|Their"
     r"|In (?:that|this|those|such)|To (?:that end|this end|inform this))\b"
 )
-
-
-def download(celex: str) -> Path:
-    """Save one version of the Act to data/raw, unless it is already there.
-
-    Input: a CELEX id, such as "32024R1689".
-    Output: the path of the saved XHTML file.
-    Why: the raw file is our bronze copy, so we download it once and reuse it.
-    """
-    path = RAW_DIR / f"{celex}.html"
-    if path.exists():
-        return path
-    request = urllib.request.Request(CELLAR_URL.format(celex=celex), headers=HEADERS)
-    with urllib.request.urlopen(request, timeout=60) as response:
-        body = response.read()
-    if not body.strip():
-        raise RuntimeError(f"Empty response for {celex}: the server may be showing a bot check.")
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(body)
-    return path
 
 
 def parse_original(
