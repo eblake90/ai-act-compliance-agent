@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from ai_act_copilot.rag import search
+from ai_act_copilot.rag.search import search
 
 QUESTIONS = Path("evaluation/retrieval_questions.json")
 DEPTH = 20  # how far down the hits we look for the expected citation

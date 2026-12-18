@@ -1,4 +1,4 @@
-"""Search the indexed AI Act and, later, answer questions from what the search finds."""
+"""Search the indexed AI Act by meaning, within filters on version, unit type and number."""
 
 from functools import cache
 

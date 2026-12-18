@@ -8,7 +8,7 @@ from pydantic import Field
 
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.load import UNIT_KEYS
-from ai_act_copilot.rag import QUERY_INSTRUCTION, search, vector_index
+from ai_act_copilot.rag.search import QUERY_INSTRUCTION, search, vector_index
 
 
 class RecordingEmbedding(MockEmbedding):
