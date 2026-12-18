@@ -35,6 +35,66 @@ The first run downloads about 2 MB of XHTML and the 65 MB embedding model, which
 
 The embedding model can be changed with `EMBED_MODEL` in `.env` (see `.env.example`). Delete `data/index/` and run `ai-act ingest` again afterwards, since vectors from two models cannot share one index.
 
+## Ask a question
+
+Answers come from a chat model reached through an OpenAI-compatible API. Copy `.env.example` to `.env` and set `LLM_API_KEY`; `LLM_BASE_URL` and `LLM_MODEL` choose the provider and model.
+
+```bash
+ai-act ask "Can an employer use AI to recognise the emotions of its staff?"
+```
+
+```
+AI assistant for the EU AI Act. Answers are preliminary and not legal advice.
+
+No, as a rule it is prohibited. The placing on the market, putting into service for that purpose, or use of AI systems to infer the emotions of a natural person in the workplace and in education institutions is a prohibited practice, except where the system is intended to be put in place or on the market for medical or safety reasons [Article 5(1), point (f), consolidated].
+
+The reasons given are the imbalance of power in the work context and the intrusive nature of such systems, which could lead to detrimental or unfavourable treatment of certain persons or whole groups; the prohibition does not cover systems placed on the market strictly for medical or safety reasons, such as systems intended for therapeutic use [Recital 44, original].
+
+An emotion recognition system is one that identifies or infers emotions or intentions of natural persons on the basis of their biometric data [Article 3, point (39), original, consolidated]. This covers emotions such as happiness, sadness, anger or surprise, but not physical states such as pain or fatigue, and not the mere detection of readily apparent expressions, gestures or movements unless these are used to identify or infer emotions [Recital 18, original].
+
+Where an emotion recognition system is used lawfully, its deployers must inform the natural persons exposed to it that it is operating and process personal data in line with the applicable data protection rules [Article 50(3), original, consolidated].
+
+Sources:
+[Article 5(1), consolidated]
+    1. The following AI practices shall be prohibited: (f) the placing on the market,
+    the putting into service for this specific purpose, or the use of AI systems to
+    infer emotions of a natural person in the areas of workplace and education
+    institutions, except where the use of the AI system is intended to be put in place
+    …
+[Recital 44, original]
+    There are serious concerns about the scientific basis of AI systems aiming to
+    identify or infer emotions, particularly as expression of emotions vary considerably
+    across cultures and situations, and even within a single individual. Among the key
+    shortcomings of such systems are the limited reliability, the lack of specificity
+    …
+[Article 3, point (39), original, consolidated]
+    (39) ‘emotion recognition system’ means an AI system for the purpose of identifying
+    or inferring emotions or intentions of natural persons on the basis of their
+    biometric data;
+[Recital 18, original]
+    The notion of ‘emotion recognition system’ referred to in this Regulation should be
+    defined as an AI system for the purpose of identifying or inferring emotions or
+    intentions of natural persons on the basis of their biometric data. The notion
+    refers to emotions or intentions such as happiness, sadness, anger, surprise,
+    …
+[Article 50(3), original, consolidated]
+    3. Deployers of an emotion recognition system or a biometric categorisation system
+    shall inform the natural persons exposed thereto of the operation of the system, and
+    shall process the personal data in accordance with Regulations (EU) 2016/679 and
+    (EU) 2018/1725 and Directive (EU) 2016/680, as applicable. This obligation shall not
+    …
+```
+
+Each claim ends with a citation tag. The text under each source is read from the index, not written by the model, so a reader can check every claim against the Act's own words. A question the Act's text does not answer is declined instead of guessed: with a fixed reply when nothing close is found, or with the model saying that the sources do not answer it. `--version`, `--type` and `--number` limit the search, for example `--version original` or `--type annex --number III`.
+
+## Measure retrieval
+
+```bash
+python -m ai_act_copilot.evaluation
+```
+
+This searches the index with the questions in `evaluation/retrieval_questions.json` and prints the rank of the first expected citation and the best score for each question. See [docs/decisions.md](docs/decisions.md#retrieval-and-answers) for how the numbers were used.
+
 ## Tests
 
 ```bash
