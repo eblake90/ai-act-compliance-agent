@@ -1,16 +1,10 @@
-"""Search the indexed AI Act by meaning and by keyword, within optional filters."""
+"""Search the indexed AI Act: run meaning and keyword search, fuse them, return the hits."""
 
-from functools import cache
-
-from chromadb.api.models.Collection import Collection
 from llama_index.core import VectorStoreIndex
-from llama_index.core.base.embeddings.base import BaseEmbedding
-from llama_index.core.schema import BaseNode, QueryBundle
-from llama_index.core.vector_stores import MetadataFilter, MetadataFilters
-from llama_index.vector_stores.chroma import ChromaVectorStore
+from llama_index.core.schema import BaseNode
 
 from ai_act_copilot.config import VERSIONS
-from ai_act_copilot.ingestion.index import embedding_model, node_heading, open_collection
+from ai_act_copilot.ingestion.index import node_heading
 from ai_act_copilot.rag.keywords import (
     CANDIDATES,
     default_keyword_index,
@@ -20,35 +14,10 @@ from ai_act_copilot.rag.keywords import (
     keyword_search,
     roman,
 )
+from ai_act_copilot.rag.vectors import default_index, meaning_search
 
 UNIT_TYPES = ("document", "recital", "article", "annex")
-# bge models are trained to match a short question, written with this instruction in front,
-# to the longer passage that answers it; the chunks themselves are embedded without it.
-QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 HIT_KEYS = ("unit_type", "number", "title", "amendment", "parent", "part", "source_url")
-
-
-def vector_index(collection: Collection, embed_model: BaseEmbedding) -> VectorStoreIndex:
-    """Wrap a ChromaDB collection as a LlamaIndex index, ready to search.
-
-    Input: the collection that holds the chunks and the model that embedded them.
-    Output: an index over the stored vectors; nothing is embedded again.
-    Why: LlamaIndex then handles the question's embedding and the metadata filters.
-    """
-    return VectorStoreIndex.from_vector_store(
-        ChromaVectorStore(chroma_collection=collection), embed_model=embed_model
-    )
-
-
-@cache
-def _default_index() -> VectorStoreIndex:
-    """Open the index on disk once per process.
-
-    Input: none.
-    Output: the index over data/index with the configured embedding model.
-    Why: loading the model takes about a second, too slow to repeat for every question.
-    """
-    return vector_index(open_collection(), embedding_model())
 
 
 def search(
@@ -78,7 +47,7 @@ def search(
     if top_k < 1:
         raise ValueError(f"top_k must be at least 1, not {top_k}")
     if index is None:
-        index, keywords = _default_index(), default_keyword_index()
+        index, keywords = default_index(), default_keyword_index()
     else:
         keywords = keyword_index(index.vector_store.client)
     question = expand_question(question, keywords["nicknames"])
@@ -86,13 +55,7 @@ def search(
         number = roman(number)  # "3" finds Annex III
     wanted = {"version": version, "unit_type": unit_type, "number": number}
     wanted = {key: value for key, value in wanted.items() if value}
-    filters = [MetadataFilter(key=key, value=value) for key, value in wanted.items()]
-    retriever = index.as_retriever(
-        similarity_top_k=max(CANDIDATES, top_k),
-        filters=MetadataFilters(filters=filters) if filters else None,
-    )
-    query = QueryBundle(question, custom_embedding_strs=[QUERY_INSTRUCTION + question])
-    by_meaning = [found.node for found in retriever.retrieve(query)]
+    by_meaning = meaning_search(question, index, wanted, max(CANDIDATES, top_k))
     by_keyword = keyword_search(question, keywords, wanted)
     nodes = {node.node_id: node for node in by_meaning + by_keyword}
     ranked = fuse([[node.node_id for node in by_meaning], [node.node_id for node in by_keyword]])
