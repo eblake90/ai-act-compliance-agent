@@ -14,6 +14,7 @@ dependencies = [
     "llama-index-core>=0.14",
     "llama-index-embeddings-fastembed>=0.8",
     "llama-index-vector-stores-chroma>=0.7",
+    "openai>=3.73",
     "PyStemmer>=3.2.1",
     "python-dotenv>=1.2",
 ]

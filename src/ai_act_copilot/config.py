@@ -13,6 +13,10 @@ MODEL_DIR = Path("data/models")  # local model cache; the default in /tmp is los
 COLLECTION = "ai_act"
 EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 RERANK_MODEL = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
+# Any OpenAI-compatible chat API; the key is read from .env and never stored in code.
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")
+LLM_MODEL = os.getenv("LLM_MODEL", "deepseek/deepseek-v4.1-flash-1214")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
 # Two versions of Regulation (EU) 2024/1689: the text as published, and the latest
 # consolidated text with amendments. "url" is the human page used in citations.

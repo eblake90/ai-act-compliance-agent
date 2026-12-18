@@ -1,4 +1,10 @@
-from ai_act_copilot.evaluation import first_rank, score_gap, score_retrieval, summarise
+from ai_act_copilot.evaluation import (
+    first_rank,
+    gate_counts,
+    score_gap,
+    score_retrieval,
+    summarise,
+)
 
 
 def hit(citation: str, parent: str = "", score: float = 0.0) -> dict:
@@ -81,3 +87,22 @@ def test_score_gap_skips_missing_scores_and_leaves_out_the_gap():
     out_of_scope = [{"half": "tune", "best": None}]
 
     assert score_gap(in_scope, out_of_scope) == {"tune": {"lowest in scope": 1.0}}
+
+
+def test_gate_counts_in_scope_declined_and_out_of_scope_let_through():
+    """Below the line an in-scope question is a mistake; at or above it an out-of-scope one is."""
+    in_scope = [
+        {"half": "tune", "best": -7.0},
+        {"half": "tune", "best": 2.0},
+        {"half": "check", "best": None},
+    ]
+    out_of_scope = [
+        {"half": "tune", "best": -6.0},
+        {"half": "tune", "best": -9.0},
+        {"half": "check", "best": -5.0},
+    ]
+
+    assert gate_counts(in_scope, out_of_scope, line=-6.0) == {
+        "tune": {"in scope declined": 1, "out of scope through": 1},
+        "check": {"in scope declined": 1, "out of scope through": 1},
+    }
