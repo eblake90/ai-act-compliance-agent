@@ -8,6 +8,7 @@ from pydantic import Field
 
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.load import UNIT_KEYS
+from ai_act_copilot.rag import rerank as rerank_module
 from ai_act_copilot.rag.search import search
 from ai_act_copilot.rag.vectors import QUERY_INSTRUCTION, vector_index
 
@@ -38,6 +39,17 @@ UNITS = [
     unit("original", "annex", "III", "Annex III, point 4", "Employment."),
     unit("consolidated", "annex", "III", "Annex III, point 4", "Employment, amended."),
 ]
+
+
+def keep_order(question: str, passages: list[str]) -> list[float]:
+    """Fake re-ranker that scores passages in the order it gets them, first highest."""
+    return [-float(position) for position in range(len(passages))]
+
+
+@pytest.fixture(autouse=True)
+def no_rerank_model(monkeypatch):
+    """Use the order-keeping fake instead of downloading the re-ranking model."""
+    monkeypatch.setattr(rerank_module, "default_reranker", lambda: keep_order)
 
 
 @pytest.fixture
@@ -104,3 +116,21 @@ def test_unknown_filter_value_raises(index, bad):
     """An unknown version or unit type is refused with the allowed values."""
     with pytest.raises(ValueError, match="must be one of"):
         search("anything", index=index, **bad)
+
+
+def test_reranker_scores_set_the_order_and_top_k(index):
+    """Hits follow the re-ranker's scores; it sees the question and heading plus text."""
+    seen = {}
+
+    def fake(question: str, passages: list[str]) -> list[float]:
+        seen.update(question=question, passages=passages)
+        return [2.0 if "amended" in p else 1.0 if "recital" in p else -1.0 for p in passages]
+
+    hits = search("employment", top_k=2, index=index, reranker=fake)
+
+    assert [(h["citation"], h["score"]) for h in hits] == [
+        ("Annex III, point 4", 2.0),
+        ("Recital 12", 1.0),
+    ]
+    assert seen["question"] == "employment"
+    assert "Annex III, point 4: A title\nEmployment, amended." in seen["passages"]

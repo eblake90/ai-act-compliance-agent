@@ -1,4 +1,4 @@
-"""Search the indexed AI Act: run meaning and keyword search, fuse them, return the hits."""
+"""Search the indexed AI Act: meaning and keyword search, fused, then re-ranked."""
 
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import BaseNode
@@ -7,6 +7,7 @@ from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.ingestion.index import node_heading
 from ai_act_copilot.rag.keywords import (
     CANDIDATES,
+    FOOTNOTES,
     default_keyword_index,
     expand_question,
     fuse,
@@ -14,6 +15,7 @@ from ai_act_copilot.rag.keywords import (
     keyword_search,
     roman,
 )
+from ai_act_copilot.rag.rerank import Reranker, rerank
 from ai_act_copilot.rag.vectors import default_index, meaning_search
 
 UNIT_TYPES = ("document", "recital", "article", "annex")
@@ -27,18 +29,20 @@ def search(
     unit_type: str | None = None,
     number: str | None = None,
     index: VectorStoreIndex | None = None,
+    reranker: Reranker | None = None,
 ) -> list[dict]:
-    """Find the chunks of the Act that best match a question, within optional filters.
+    """Find the chunks of the Act that best answer a question, within optional filters.
 
     Input: the question; how many hits to return; filters on version ("original" or
     "consolidated"), unit_type ("document", "recital", "article", "annex") and number (such
-    as "6" or "III"); and an index to search (the one on disk if None).
+    as "6" or "III"); an index to search and a re-ranker (the ones on disk if None).
     Output: the hits, best first, each with citation, version, text (the Act's own words),
-    footnotes, score and the metadata in HIT_KEYS. The score is the fused rank score, so it
-    orders hits but is not a similarity. A chunk worded the same in both versions is one hit
-    with version "original, consolidated".
-    Why: meaning search finds paraphrases, keyword search finds exact terms; fusing the two
-    covers both. Filters answer "only Annex III" or "only the law in force" exactly.
+    footnotes, score and the metadata in HIT_KEYS. The score is the re-ranker's raw score (a
+    logit: higher is better, it can be negative). A chunk worded the same in both versions is
+    one hit with version "original, consolidated".
+    Why: meaning search finds paraphrases, keyword search finds exact terms, and fusing the
+    two gives the re-ranker a wide list to put in order. Filters answer "only Annex III" or
+    "only the law in force" exactly.
     """
     if version not in (None, *VERSIONS):
         raise ValueError(f"version must be one of {', '.join(VERSIONS)}, not {version!r}")
@@ -59,7 +63,15 @@ def search(
     by_keyword = keyword_search(question, keywords, wanted)
     nodes = {node.node_id: node for node in by_meaning + by_keyword}
     ranked = fuse([[node.node_id for node in by_meaning], [node.node_id for node in by_keyword]])
-    return _merge_versions([_hit(nodes[id_], score) for id_, score in ranked])[:top_k]
+    hits = [_hit(nodes[id_], score) for id_, score in ranked]
+    # the re-ranker reads the heading and the Act's text, not the footnotes
+    passages = {
+        (hit["citation"], hit["text"]): nodes[id_].text.partition(FOOTNOTES)[0]
+        for hit, (id_, _) in zip(hits, ranked, strict=True)
+    }
+    candidates = _merge_versions(hits)[: max(CANDIDATES, top_k)]
+    texts = [passages[hit["citation"], hit["text"]] for hit in candidates]
+    return rerank(question, candidates, texts, reranker)[:top_k]
 
 
 def _hit(node: BaseNode, score: float) -> dict:
@@ -73,7 +85,7 @@ def _hit(node: BaseNode, score: float) -> dict:
     """
     metadata = node.metadata
     body = node.text.removeprefix(node_heading(metadata) + "\n")
-    text, _, footnotes = body.partition("\nFootnotes: ")
+    text, _, footnotes = body.partition(FOOTNOTES)
     hit = {"citation": metadata["citation"], "version": metadata["version"], "text": text}
     return hit | {"footnotes": footnotes, "score": score} | {k: metadata[k] for k in HIT_KEYS}
 

@@ -9,9 +9,10 @@ load_dotenv()
 
 RAW_DIR = Path("data/raw")
 INDEX_DIR = Path("data/index")
-MODEL_DIR = Path("data/models")  # embedding model cache; the default in /tmp is lost on reboot
+MODEL_DIR = Path("data/models")  # local model cache; the default in /tmp is lost on reboot
 COLLECTION = "ai_act"
 EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+RERANK_MODEL = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
 
 # Two versions of Regulation (EU) 2024/1689: the text as published, and the latest
 # consolidated text with amendments. "url" is the human page used in citations.

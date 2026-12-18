@@ -11,7 +11,7 @@ from llama_index.core.schema import BaseNode, TextNode
 
 from ai_act_copilot.ingestion.index import open_collection
 
-CANDIDATES = 20  # chunks each search hands to the fusion step
+CANDIDATES = 20  # chunks each search hands to the fusion step, and fusion to the re-ranker
 RRF_K = 60  # the usual constant in reciprocal rank fusion; it is not tuned here
 
 STEMMER = Stemmer.Stemmer("english")
@@ -33,6 +33,7 @@ FOOTNOTE_ACT = re.compile(
 )
 SHORT_TITLE = re.compile(r"\(([A-Z][^()]*)\) \(OJ")
 OWN_ACT = "2024/1689"  # the AI Act itself, which needs no nickname
+FOOTNOTES = "\nFootnotes: "  # what separates a chunk's text from its footnotes
 
 
 def tokenize(text: str) -> list[str]:
@@ -81,7 +82,7 @@ def nicknames(texts: list[str]) -> dict[str, str]:
     """
     acts = defaultdict(set)
     for text in texts:
-        for note in text.partition("\nFootnotes: ")[2].split(" | "):
+        for note in text.partition(FOOTNOTES)[2].split(" | "):
             act, title = FOOTNOTE_ACT.match(note), SHORT_TITLE.search(note)
             if act and title and act[1] != OWN_ACT:
                 label = f"{act[0]}, {title[1]}"
