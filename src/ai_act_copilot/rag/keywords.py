@@ -21,6 +21,7 @@ DASHES = re.compile(r"[\u2010-\u2015\u2212]")
 QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 ARTICLE = re.compile(r"\barticles? (\d+[a-z]?)(\(\d+[a-z]?\))?")
 ANNEX = re.compile(r"\bannex(?:es)? (\d{1,2}|[ivx]+)\b")
+ANNEX_IN_DIGITS = re.compile(r"\b(annex(?:es)?) (\d{1,2})\b", re.IGNORECASE)
 # The Act numbers its annexes in Roman numerals; people often write "Annex 3" for Annex III.
 ROMANS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X")
 ROMANS += tuple("X" + numeral for numeral in ROMANS)  # XI to XX
@@ -68,6 +69,17 @@ def roman(number: str) -> str:
     if number.isdigit() and 0 < int(number) <= len(ROMANS):
         return ROMANS[int(number) - 1]
     return number
+
+
+def annexes_in_roman(question: str) -> str:
+    """Rewrite annex numbers a question gives in digits as the Act's Roman numerals.
+
+    Input: the question, such as "Which systems are listed in Annex 3?".
+    Output: the same question with "Annex III"; anything else is left as it was.
+    Why: the meaning search and the re-ranker read the question as written, and "3" pulls
+    them toward every "point 3" and "(3)"; written "Annex III", it matches the Act's text.
+    """
+    return ANNEX_IN_DIGITS.sub(lambda match: f"{match[1]} {roman(match[2])}", question)
 
 
 def nicknames(texts: list[str]) -> dict[str, str]:

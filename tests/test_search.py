@@ -111,6 +111,13 @@ def test_question_is_embedded_with_the_query_instruction(index, embed):
     assert embed.queries == [QUERY_INSTRUCTION + "Is emotion recognition at work allowed?"]
 
 
+def test_annex_number_in_digits_reaches_the_searches_in_roman(index, embed):
+    """The searches see "Annex III" when the question says "Annex 3"."""
+    search("Which systems are listed in Annex 3?", index=index)
+
+    assert embed.queries == [QUERY_INSTRUCTION + "Which systems are listed in Annex III?"]
+
+
 @pytest.mark.parametrize("bad", [{"version": "latest"}, {"unit_type": "chapter"}])
 def test_unknown_filter_value_raises(index, bad):
     """An unknown version or unit type is refused with the allowed values."""

@@ -8,6 +8,7 @@ from ai_act_copilot.ingestion.index import node_heading
 from ai_act_copilot.rag.keywords import (
     CANDIDATES,
     FOOTNOTES,
+    annexes_in_roman,
     default_keyword_index,
     expand_question,
     fuse,
@@ -54,7 +55,7 @@ def search(
         index, keywords = default_index(), default_keyword_index()
     else:
         keywords = keyword_index(index.vector_store.client)
-    question = expand_question(question, keywords["nicknames"])
+    question = expand_question(annexes_in_roman(question), keywords["nicknames"])
     if unit_type == "annex" and number:
         number = roman(number)  # "3" finds Annex III
     wanted = {"version": version, "unit_type": unit_type, "number": number}

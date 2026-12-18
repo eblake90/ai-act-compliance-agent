@@ -8,6 +8,7 @@ from llama_index.core.embeddings import MockEmbedding
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.load import UNIT_KEYS
 from ai_act_copilot.rag.keywords import (
+    annexes_in_roman,
     expand_question,
     fuse,
     keyword_index,
@@ -59,6 +60,13 @@ def test_annex_number_in_digits_matches_roman():
     """ "Annex 3" gives the same annex token as "Annex III"."""
     assert "annex:iii" in tokenize("Annex 3")
     assert "annex:iii" in tokenize("Annex III")
+
+
+def test_annex_number_in_digits_is_rewritten_in_roman():
+    """Annex numbers in digits become Roman; article numbers and annexes above 20 stay as given."""
+    assert annexes_in_roman("Which systems are in Annex 3?") == "Which systems are in Annex III?"
+    assert annexes_in_roman("annexes 14 and Article 3") == "annexes XIV and Article 3"
+    assert annexes_in_roman("Annex 25") == "Annex 25"
 
 
 def test_nicknames_come_from_footnotes_and_skip_clashing_initials():
