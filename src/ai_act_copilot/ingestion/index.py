@@ -15,7 +15,8 @@ from llama_index.embeddings.fastembed import FastEmbedEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
 from ai_act_copilot.config import COLLECTION, EMBED_MODEL, INDEX_DIR, MODEL_DIR, VERSIONS
-from ai_act_copilot.ingestion.load import download, left_out, parse_consolidated, parse_original
+from ai_act_copilot.ingestion.download import download
+from ai_act_copilot.ingestion.parse import left_out, parse_consolidated, parse_original
 
 logger = logging.getLogger(__name__)
 
