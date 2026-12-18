@@ -1,4 +1,4 @@
-from ai_act_copilot.ingestion.load import left_out, parse_consolidated, parse_original
+from ai_act_copilot.ingestion.parse import left_out, parse_consolidated, parse_original
 
 
 def point(label: str, text: str) -> str:

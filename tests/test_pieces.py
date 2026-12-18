@@ -6,7 +6,7 @@ from chromadb.config import Settings
 from llama_index.core.embeddings import MockEmbedding
 
 from ai_act_copilot.ingestion.index import index_units
-from ai_act_copilot.ingestion.load import UNIT_KEYS
+from ai_act_copilot.ingestion.parse import UNIT_KEYS
 from ai_act_copilot.rag.pieces import expand_pieces, join_pieces
 
 INTRO = "1. The following shall be prohibited:"

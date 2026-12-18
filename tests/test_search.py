@@ -7,7 +7,7 @@ from llama_index.core.embeddings import MockEmbedding
 from pydantic import Field
 
 from ai_act_copilot.ingestion.index import index_units
-from ai_act_copilot.ingestion.load import UNIT_KEYS
+from ai_act_copilot.ingestion.parse import UNIT_KEYS
 from ai_act_copilot.rag import rerank as rerank_module
 from ai_act_copilot.rag.search import search, stored_number
 from ai_act_copilot.rag.vectors import QUERY_INSTRUCTION, vector_index

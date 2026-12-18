@@ -7,7 +7,7 @@ from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import MetadataMode
 
 from ai_act_copilot.ingestion.index import index_units, to_node
-from ai_act_copilot.ingestion.load import UNIT_KEYS
+from ai_act_copilot.ingestion.parse import UNIT_KEYS
 
 EMBED = MockEmbedding(embed_dim=8)
 
