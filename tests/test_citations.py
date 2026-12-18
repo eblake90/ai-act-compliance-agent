@@ -43,6 +43,20 @@ def test_several_points_count_only_if_each_named_point_is_in_the_text():
     assert cited_source("Article 5(1), points (a)–(h), consolidated", [BAN]) is None
 
 
+def test_point_labels_glued_to_the_citation_follow_the_same_rule():
+    """ "Article 5(1)(f)" and "point 3(b)" count like "point (f)", only if the point exists."""
+    education = {
+        "citation": "Annex III, point 3",
+        "version": "original, consolidated",
+        "text": "3. Education: (a) admission; (b) evaluating learning outcomes.",
+    }
+
+    assert cited_source("Article 5(1)(f), consolidated", [BAN]) == 0
+    assert cited_source("Annex III, point 3(b), original", [education]) == 0
+    assert cited_source("Article 5(1)(h), consolidated", [BAN]) is None
+    assert cited_source("Annex III, point 3(b)(x), original", [education]) is None
+
+
 def test_invented_citation_is_removed_and_listed():
     """A citation with no source is cut from the reply; the sources cited come back in order."""
     reply = "Banned [Article 5(1), point (f), consolidated]. Fined [Article 99(3), consolidated]."

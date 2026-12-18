@@ -8,6 +8,8 @@ TAG = re.compile(r"\s?\[([^\[\]]+)\]")
 VERSION_TAIL = re.compile(rf"(?:, (?:{'|'.join(VERSIONS)}))+$")
 # one point, such as "point (f)" or "point (a)(i)", or several, such as "points (a)–(d)"
 POINTS = re.compile(r", points? ((?:\(\w+\))+(?:(?: ?[–-] ?|, and |, | and | to )(?:\(\w+\))+)*)")
+# labels written straight after the citation, as in "Article 5(1)(f)" or "point 3(b)"
+GLUED = re.compile(r"(?:\(\w+\))+")
 LABEL = re.compile(r"\(\w+\)")
 
 
@@ -29,8 +31,8 @@ def cited_source(cited: str, sources: list[dict]) -> int | None:
     "Article 5(1), point (f), consolidated", and the sources the model was given.
     Output: the position of the matching source, or None if there is none.
     Why: a citation is real only if it names a source's citation in versions that source
-    has; it may add point labels, such as "point (f)" or "points (a)–(d)", only if every
-    label it names is in the source's text.
+    has; it may add point labels, written out ("point (f)", "points (a)–(d)") or glued on
+    ("Article 5(1)(f)", "point 3(b)"), only if every label it names is in the source's text.
     """
     tail = VERSION_TAIL.search(cited)
     if not tail:
@@ -42,8 +44,9 @@ def cited_source(cited: str, sources: list[dict]) -> int | None:
             continue
         if place == source["citation"]:
             return position
-        points = POINTS.fullmatch(place.removeprefix(source["citation"]))
-        labels = LABEL.findall(points[1]) if points and place.startswith(source["citation"]) else []
+        rest = place.removeprefix(source["citation"])
+        points = POINTS.fullmatch(rest) or GLUED.fullmatch(rest)
+        labels = LABEL.findall(points[0]) if points and rest != place else []
         if labels and all(label in source["text"] for label in labels):
             return position
     return None
