@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    for chatty in ("httpx", "bm25s"):  # a line per web request and per keyword index build
+    for chatty in ("httpx2", "bm25s"):  # a line per web request and per keyword index build
         logging.getLogger(chatty).setLevel(logging.WARNING)
     try:
         if args.command == "ingest":
