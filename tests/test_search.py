@@ -9,7 +9,7 @@ from pydantic import Field
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.parse import UNIT_KEYS
 from ai_act_copilot.rag import rerank as rerank_module
-from ai_act_copilot.rag.search import search, stored_number
+from ai_act_copilot.rag.search import fuse, search, stored_number
 from ai_act_copilot.rag.vectors import QUERY_INSTRUCTION, vector_index
 
 
@@ -154,3 +154,11 @@ def test_reranker_scores_set_the_order_and_top_k(index):
     ]
     assert seen["question"] == "employment"
     assert "Annex III, point 4: A title\nEmployment, amended." in seen["passages"]
+
+
+def test_fusion_ranks_ids_found_by_both_searches_first():
+    """Reciprocal rank fusion sums 1 / (k + rank) over the lists an id appears in."""
+    fused = fuse([["a", "b", "c"], ["c", "d"]], k=60)
+
+    assert [id_ for id_, _ in fused] == ["c", "a", "b", "d"]
+    assert fused[0][1] == pytest.approx(1 / 63 + 1 / 61)

@@ -26,6 +26,7 @@ PARSERS = {"original": parse_original, "consolidated": parse_consolidated}
 # the heading and the Act's text count: footnotes come last and cannot be split by sentence.
 MAX_TOKENS = 512
 SPLIT_TOKENS = 500
+FOOTNOTES = "\nFootnotes: "  # what separates a chunk's text from its footnotes
 
 
 def to_node(unit: dict[str, str]) -> TextNode:
@@ -42,7 +43,7 @@ def to_node(unit: dict[str, str]) -> TextNode:
     """
     text = f"{node_heading(unit)}\n{unit['text']}"
     if unit["footnotes"]:
-        text += f"\nFootnotes: {unit['footnotes']}"
+        text += f"{FOOTNOTES}{unit['footnotes']}"
     metadata = {key: value for key, value in unit.items() if key not in ("text", "footnotes")}
     return TextNode(
         id_=f"{unit['version']}:{unit['parent']}, part {unit['part']}"

@@ -1,25 +1,24 @@
 """Search the indexed AI Act: meaning and keyword search, fused, then re-ranked."""
 
+from collections import defaultdict
+
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import BaseNode
 
 from ai_act_copilot.config import VERSIONS
-from ai_act_copilot.ingestion.index import node_heading
-from ai_act_copilot.rag.keywords import (
-    CANDIDATES,
-    FOOTNOTES,
+from ai_act_copilot.ingestion.index import FOOTNOTES, node_heading
+from ai_act_copilot.rag.keywords import default_keyword_index, keyword_index, keyword_search
+from ai_act_copilot.rag.rerank import Reranker, rerank
+from ai_act_copilot.rag.rewrite import (
     annexes_in_roman,
-    default_keyword_index,
     expand_question,
-    fuse,
-    keyword_index,
-    keyword_search,
     paragraphs_in_brackets,
     roman,
 )
-from ai_act_copilot.rag.rerank import Reranker, rerank
 from ai_act_copilot.rag.vectors import default_index, meaning_search
 
+CANDIDATES = 20  # chunks each search hands to the fusion step, and fusion to the re-ranker
+RRF_K = 60  # the usual constant in reciprocal rank fusion; it is not tuned here
 UNIT_TYPES = ("document", "recital", "article", "annex")
 HIT_KEYS = ("unit_type", "number", "title", "amendment", "parent", "part", "source_url")
 
@@ -63,7 +62,7 @@ def search(
     wanted = {"version": version, "unit_type": unit_type, "number": number}
     wanted = {key: value for key, value in wanted.items() if value}
     by_meaning = meaning_search(question, index, wanted, max(CANDIDATES, top_k))
-    by_keyword = keyword_search(question, keywords, wanted)
+    by_keyword = keyword_search(question, keywords, wanted, CANDIDATES)
     nodes = {node.node_id: node for node in by_meaning + by_keyword}
     ranked = fuse([[node.node_id for node in by_meaning], [node.node_id for node in by_keyword]])
     hits = [to_hit(nodes[id_], score) for id_, score in ranked]
@@ -122,3 +121,19 @@ def _merge_versions(hits: list[dict]) -> list[dict]:
             kept = hit if hit["version"] == "consolidated" else merged[key]
             merged[key] = kept | {"version": ", ".join(VERSIONS), "score": merged[key]["score"]}
     return list(merged.values())
+
+
+def fuse(rankings: list[list[str]], k: int = RRF_K) -> list[tuple[str, float]]:
+    """Combine ranked lists of chunk ids by reciprocal rank fusion.
+
+    Input: lists of ids, best first, and the fusion constant k.
+    Output: (id, score) pairs, best first, where score is the sum of 1 / (k + rank) over the
+    lists the id appears in.
+    Why: meaning and keyword scores are on different scales; ranks are not, so fusing on
+    rank needs no weights to tune.
+    """
+    scores: dict[str, float] = defaultdict(float)
+    for ranking in rankings:
+        for rank, id_ in enumerate(ranking, 1):
+            scores[id_] += 1 / (k + rank)
+    return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
