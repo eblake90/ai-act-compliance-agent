@@ -1,0 +1,186 @@
+[
+  {
+    "id": "q01",
+    "half": "tune",
+    "question": "Can my company use AI to read employees' emotions at work?",
+    "expected": [
+      "Article 5(1), point (f)"
+    ]
+  },
+  {
+    "id": "q02",
+    "half": "tune",
+    "question": "Is social scoring of people by AI banned?",
+    "expected": [
+      "Article 5(1), point (c)"
+    ]
+  },
+  {
+    "id": "q03",
+    "half": "tune",
+    "question": "Which AI used in hiring and promotion counts as high-risk?",
+    "expected": [
+      "Annex III, point 4"
+    ]
+  },
+  {
+    "id": "q04",
+    "half": "tune",
+    "question": "What must a company that uses a high-risk AI system do?",
+    "expected": [
+      "Article 26(1)"
+    ]
+  },
+  {
+    "id": "q05",
+    "half": "tune",
+    "question": "How does the AI Act define an AI system?",
+    "expected": [
+      "Article 3, point (1)"
+    ]
+  },
+  {
+    "id": "q06",
+    "half": "tune",
+    "question": "Do people have to be told they are talking to a chatbot?",
+    "expected": [
+      "Article 50(1)"
+    ]
+  },
+  {
+    "id": "q07",
+    "half": "tune",
+    "question": "What is the maximum fine for using a banned AI practice?",
+    "expected": [
+      "Article 99(3)"
+    ]
+  },
+  {
+    "id": "q08",
+    "half": "tune",
+    "question": "When do the bans on AI practices start to apply?",
+    "expected": [
+      "Article 113, point (a)"
+    ]
+  },
+  {
+    "id": "q09",
+    "half": "tune",
+    "question": "What documentation must providers of general-purpose AI models keep?",
+    "expected": [
+      "Article 53(1)"
+    ]
+  },
+  {
+    "id": "q10",
+    "half": "tune",
+    "question": "How does the AI Act relate to the GDPR?",
+    "expected": [
+      "Article 2(7)",
+      "Recital 10"
+    ]
+  },
+  {
+    "id": "q11",
+    "half": "tune",
+    "question": "What does Article 6 say about when an AI system is high-risk?",
+    "expected": [
+      "Article 6(1)",
+      "Article 6(2)"
+    ]
+  },
+  {
+    "id": "q12",
+    "half": "check",
+    "question": "Is real-time facial recognition by police in public places allowed?",
+    "expected": [
+      "Article 5(1), point (h)"
+    ]
+  },
+  {
+    "id": "q13",
+    "half": "check",
+    "question": "Is AI that grades students' exams high-risk?",
+    "expected": [
+      "Annex III, point 3"
+    ]
+  },
+  {
+    "id": "q14",
+    "half": "check",
+    "question": "What risk management must providers of high-risk AI have?",
+    "expected": [
+      "Article 9(1)",
+      "Article 9(2)"
+    ]
+  },
+  {
+    "id": "q15",
+    "half": "check",
+    "question": "Must AI-generated deepfakes be labelled?",
+    "expected": [
+      "Article 50(4)"
+    ]
+  },
+  {
+    "id": "q16",
+    "half": "check",
+    "question": "Who counts as a deployer?",
+    "expected": [
+      "Article 3, point (4)"
+    ]
+  },
+  {
+    "id": "q17",
+    "half": "check",
+    "question": "Does the AI Act apply to AI used only for military purposes?",
+    "expected": [
+      "Article 2(3)"
+    ]
+  },
+  {
+    "id": "q18",
+    "half": "check",
+    "question": "What is an AI regulatory sandbox?",
+    "expected": [
+      "Article 57(1)",
+      "Article 3, point (55)"
+    ]
+  },
+  {
+    "id": "q19",
+    "half": "check",
+    "question": "Must high-risk AI systems have human oversight?",
+    "expected": [
+      "Article 14(1)"
+    ]
+  },
+  {
+    "id": "q20",
+    "half": "check",
+    "question": "What rules apply to the training data of high-risk AI?",
+    "expected": [
+      "Article 10(2)",
+      "Article 10(3)"
+    ]
+  },
+  {
+    "id": "q21",
+    "half": "check",
+    "question": "When does a general-purpose AI model have systemic risk?",
+    "expected": [
+      "Article 51(1)"
+    ]
+  },
+  {
+    "id": "q22",
+    "half": "check",
+    "question": "Do companies have to train their staff on AI?",
+    "expected": [
+      "Article 4",
+      "Article 4(1)",
+      "Article 4(2)",
+      "Article 4(3)"
+    ]
+  }
+]
