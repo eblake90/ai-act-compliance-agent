@@ -14,6 +14,7 @@ from ai_act_copilot.rag.keywords import (
     fuse,
     keyword_index,
     keyword_search,
+    paragraphs_in_brackets,
     roman,
 )
 from ai_act_copilot.rag.rerank import Reranker, rerank
@@ -55,9 +56,10 @@ def search(
         index, keywords = default_index(), default_keyword_index()
     else:
         keywords = keyword_index(index.vector_store.client)
-    question = expand_question(annexes_in_roman(question), keywords["nicknames"])
-    if unit_type == "annex" and number:
-        number = roman(number)  # "3" finds Annex III
+    question = paragraphs_in_brackets(annexes_in_roman(question))
+    question = expand_question(question, keywords["nicknames"])
+    if number:
+        number = stored_number(number, unit_type)
     wanted = {"version": version, "unit_type": unit_type, "number": number}
     wanted = {key: value for key, value in wanted.items() if value}
     by_meaning = meaning_search(question, index, wanted, max(CANDIDATES, top_k))
@@ -73,6 +75,17 @@ def search(
     candidates = _merge_versions(hits)[: max(CANDIDATES, top_k)]
     texts = [passages[hit["citation"], hit["text"]] for hit in candidates]
     return rerank(question, candidates, texts, reranker)[:top_k]
+
+
+def stored_number(number: str, unit_type: str | None) -> str:
+    """Write a unit number the way the index stores it.
+
+    Input: the number a caller filters on, such as "3", "iii" or "4A", and the unit type.
+    Output: "III" for an annex given as "3" or "iii", "4a" for "4A"; others as given.
+    Why: the number filter is an exact match, so "4A" or "iii" would quietly find nothing.
+    """
+    number = roman(number) if unit_type == "annex" else number
+    return number.upper() if number.isalpha() else number.lower()
 
 
 def _hit(node: BaseNode, score: float) -> dict:

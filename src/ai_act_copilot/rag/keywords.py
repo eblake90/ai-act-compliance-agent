@@ -19,9 +19,17 @@ STOPWORDS = frozenset(bm25s.stopwords.STOPWORDS_EN)
 WORD = re.compile(r"[a-z0-9]+")
 DASHES = re.compile(r"[\u2010-\u2015\u2212]")
 QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
-ARTICLE = re.compile(r"\barticles? (\d+[a-z]?)(\(\d+[a-z]?\))?")
+# "Article 6(1)", or a list after the plural: "Articles 9, 10(2) and 15"; each number is then read
+# by ARTICLE_NUMBER. Ranges ("Articles 8 to 15") keep only their first number.
+ARTICLE = re.compile(
+    r"\barticle (\d+[a-z]?(?:\(\d+[a-z]?\))?)"
+    r"|\barticles (\d+[a-z]?(?:\(\d+[a-z]?\))?(?:(?:, | and | or )\d+[a-z]?(?:\(\d+[a-z]?\))?)*)"
+)
+ARTICLE_NUMBER = re.compile(r"(\d+[a-z]?)(\(\d+[a-z]?\))?")
 ANNEX = re.compile(r"\bannex(?:es)? (\d{1,2}|[ivx]+)\b")
 ANNEX_IN_DIGITS = re.compile(r"\b(annex(?:es)?) (\d{1,2})\b", re.IGNORECASE)
+PARAGRAPH_AFTER = re.compile(r"\b(article \d+[a-z]?),? paragraph (\d+[a-z]?)\b", re.IGNORECASE)
+PARAGRAPH_BEFORE = re.compile(r"\bparagraph (\d+[a-z]?) of (article \d+[a-z]?)\b", re.IGNORECASE)
 # The Act numbers its annexes in Roman numerals; people often write "Annex 3" for Annex III.
 ROMANS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X")
 ROMANS += tuple("X" + numeral for numeral in ROMANS)  # XI to XX
@@ -50,9 +58,10 @@ def tokenize(text: str) -> list[str]:
     words = STEMMER.stemWords([w for w in WORD.findall(text) if w not in STOPWORDS])
     references = []
     for match in ARTICLE.finditer(text):
-        references.append(f"art:{match[1]}")
-        if match[2]:
-            references.append(f"art:{match[1]}{match[2]}")
+        for number, paragraph in ARTICLE_NUMBER.findall(match[1] or match[2]):
+            references.append(f"art:{number}")
+            if paragraph:
+                references.append(f"art:{number}{paragraph}")
     references += [f"annex:{roman(match[1]).lower()}" for match in ANNEX.finditer(text)]
     references += [f"point:{match[1] or match[2]}" for match in POINT.finditer(text)]
     references += [f"act:{match[1]}" for match in ACT_NUMBER.finditer(text)]
@@ -80,6 +89,18 @@ def annexes_in_roman(question: str) -> str:
     them toward every "point 3" and "(3)"; written "Annex III", it matches the Act's text.
     """
     return ANNEX_IN_DIGITS.sub(lambda match: f"{match[1]} {roman(match[2])}", question)
+
+
+def paragraphs_in_brackets(question: str) -> str:
+    """Rewrite "Article 6 paragraph 1" and "paragraph 1 of Article 6" as "Article 6(1)".
+
+    Input: the question.
+    Output: the same question with each such paragraph reference in the Act's own form.
+    Why: the Act cites paragraphs as "Article 6(1)", so that is the form both searches and
+    the re-ranker can match; only questions are rewritten, never the Act's text.
+    """
+    question = PARAGRAPH_AFTER.sub(r"\1(\2)", question)
+    return PARAGRAPH_BEFORE.sub(r"\2(\1)", question)
 
 
 def nicknames(texts: list[str]) -> dict[str, str]:

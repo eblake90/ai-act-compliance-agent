@@ -9,7 +9,7 @@ from pydantic import Field
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.load import UNIT_KEYS
 from ai_act_copilot.rag import rerank as rerank_module
-from ai_act_copilot.rag.search import search
+from ai_act_copilot.rag.search import search, stored_number
 from ai_act_copilot.rag.vectors import QUERY_INSTRUCTION, vector_index
 
 
@@ -82,6 +82,19 @@ def test_annex_filter_accepts_the_number_in_digits(index):
     hits = search("employment", top_k=10, unit_type="annex", number="3", index=index)
 
     assert {h["citation"] for h in hits} == {"Annex III, point 4"}
+
+
+def test_number_filter_ignores_letter_case(index):
+    """An annex number in lower case finds the Act's upper-case "III"."""
+    hits = search("employment", top_k=10, unit_type="annex", number="iii", index=index)
+
+    assert {h["citation"] for h in hits} == {"Annex III, point 4"}
+
+
+def test_article_number_letter_is_lower_case():
+    """Article numbers are stored with a lower-case letter, as in "Article 4a"."""
+    assert stored_number("4A", "article") == "4a"
+    assert stored_number("4A", None) == "4a"
 
 
 def test_same_wording_in_both_versions_is_one_hit(index):

@@ -14,6 +14,7 @@ from ai_act_copilot.rag.keywords import (
     keyword_index,
     keyword_search,
     nicknames,
+    paragraphs_in_brackets,
     tokenize,
 )
 
@@ -67,6 +68,19 @@ def test_annex_number_in_digits_is_rewritten_in_roman():
     assert annexes_in_roman("Which systems are in Annex 3?") == "Which systems are in Annex III?"
     assert annexes_in_roman("annexes 14 and Article 3") == "annexes XIV and Article 3"
     assert annexes_in_roman("Annex 25") == "Annex 25"
+
+
+def test_every_article_in_a_list_gets_a_token():
+    """Each article in a list after "Articles" gets a token; "Article" takes one number."""
+    tokens = tokenize("Articles 9, 10(2) and 15")
+    assert {"art:9", "art:10", "art:10(2)", "art:15"} <= set(tokens)
+    assert "art:10" not in tokenize("Article 6, 10 days later")
+
+
+def test_paragraph_written_out_becomes_brackets():
+    """Both ways of writing out a paragraph become the Act's "Article 6(1)"."""
+    assert paragraphs_in_brackets("Does Article 6 paragraph 1 apply?") == "Does Article 6(1) apply?"
+    assert paragraphs_in_brackets("Is paragraph 2 of Article 50 met?") == "Is Article 50(2) met?"
 
 
 def test_nicknames_come_from_footnotes_and_skip_clashing_initials():
