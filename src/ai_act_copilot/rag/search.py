@@ -66,7 +66,7 @@ def search(
     by_keyword = keyword_search(question, keywords, wanted)
     nodes = {node.node_id: node for node in by_meaning + by_keyword}
     ranked = fuse([[node.node_id for node in by_meaning], [node.node_id for node in by_keyword]])
-    hits = [_hit(nodes[id_], score) for id_, score in ranked]
+    hits = [to_hit(nodes[id_], score) for id_, score in ranked]
     # the re-ranker reads the heading and the Act's text, not the footnotes
     passages = {
         (hit["citation"], hit["text"]): nodes[id_].text.partition(FOOTNOTES)[0]
@@ -88,7 +88,7 @@ def stored_number(number: str, unit_type: str | None) -> str:
     return number.upper() if number.isalpha() else number.lower()
 
 
-def _hit(node: BaseNode, score: float) -> dict:
+def to_hit(node: BaseNode, score: float) -> dict:
     """Turn a retrieved node into a plain search hit.
 
     Input: a node from the index and its similarity score.
