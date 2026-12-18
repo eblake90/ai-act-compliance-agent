@@ -64,6 +64,13 @@ def test_filters_return_only_matching_chunks(index):
     }
 
 
+def test_annex_filter_accepts_the_number_in_digits(index):
+    """An annex number given as "3" finds Annex III."""
+    hits = search("employment", top_k=10, unit_type="annex", number="3", index=index)
+
+    assert {h["citation"] for h in hits} == {"Annex III, point 4"}
+
+
 def test_same_wording_in_both_versions_is_one_hit(index):
     """A chunk identical in both versions merges; a chunk that changed stays as two hits."""
     hits = search("article", top_k=10, unit_type="article", index=index)

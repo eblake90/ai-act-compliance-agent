@@ -1,4 +1,4 @@
-"""Search the indexed AI Act by meaning, within filters on version, unit type and number."""
+"""Search the indexed AI Act by meaning and by keyword, within optional filters."""
 
 from functools import cache
 
@@ -11,6 +11,15 @@ from llama_index.vector_stores.chroma import ChromaVectorStore
 
 from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.ingestion.index import embedding_model, node_heading, open_collection
+from ai_act_copilot.rag.keywords import (
+    CANDIDATES,
+    default_keyword_index,
+    expand_question,
+    fuse,
+    keyword_index,
+    keyword_search,
+    roman,
+)
 
 UNIT_TYPES = ("document", "recital", "article", "annex")
 # bge models are trained to match a short question, written with this instruction in front,
@@ -50,16 +59,17 @@ def search(
     number: str | None = None,
     index: VectorStoreIndex | None = None,
 ) -> list[dict]:
-    """Find the chunks of the Act closest in meaning to a question, within optional filters.
+    """Find the chunks of the Act that best match a question, within optional filters.
 
     Input: the question; how many hits to return; filters on version ("original" or
     "consolidated"), unit_type ("document", "recital", "article", "annex") and number (such
     as "6" or "III"); and an index to search (the one on disk if None).
     Output: the hits, best first, each with citation, version, text (the Act's own words),
-    footnotes, score and the metadata in HIT_KEYS. A chunk worded the same in both versions
-    is one hit with version "original, consolidated".
-    Why: filters answer "only Annex III" or "only the law in force" exactly, and merging
-    identical versions keeps the top hits from being the same text twice.
+    footnotes, score and the metadata in HIT_KEYS. The score is the fused rank score, so it
+    orders hits but is not a similarity. A chunk worded the same in both versions is one hit
+    with version "original, consolidated".
+    Why: meaning search finds paraphrases, keyword search finds exact terms; fusing the two
+    covers both. Filters answer "only Annex III" or "only the law in force" exactly.
     """
     if version not in (None, *VERSIONS):
         raise ValueError(f"version must be one of {', '.join(VERSIONS)}, not {version!r}")
@@ -67,15 +77,26 @@ def search(
         raise ValueError(f"unit_type must be one of {', '.join(UNIT_TYPES)}, not {unit_type!r}")
     if top_k < 1:
         raise ValueError(f"top_k must be at least 1, not {top_k}")
+    if index is None:
+        index, keywords = _default_index(), default_keyword_index()
+    else:
+        keywords = keyword_index(index.vector_store.client)
+    question = expand_question(question, keywords["nicknames"])
+    if unit_type == "annex" and number:
+        number = roman(number)  # "3" finds Annex III
     wanted = {"version": version, "unit_type": unit_type, "number": number}
-    filters = [MetadataFilter(key=key, value=value) for key, value in wanted.items() if value]
-    retriever = (index or _default_index()).as_retriever(
-        similarity_top_k=top_k * 2,  # room for pairs that merge into one hit
+    wanted = {key: value for key, value in wanted.items() if value}
+    filters = [MetadataFilter(key=key, value=value) for key, value in wanted.items()]
+    retriever = index.as_retriever(
+        similarity_top_k=max(CANDIDATES, top_k),
         filters=MetadataFilters(filters=filters) if filters else None,
     )
     query = QueryBundle(question, custom_embedding_strs=[QUERY_INSTRUCTION + question])
-    hits = _merge_versions([_hit(found.node, found.score) for found in retriever.retrieve(query)])
-    return hits[:top_k]
+    by_meaning = [found.node for found in retriever.retrieve(query)]
+    by_keyword = keyword_search(question, keywords, wanted)
+    nodes = {node.node_id: node for node in by_meaning + by_keyword}
+    ranked = fuse([[node.node_id for node in by_meaning], [node.node_id for node in by_keyword]])
+    return _merge_versions([_hit(nodes[id_], score) for id_, score in ranked])[:top_k]
 
 
 def _hit(node: BaseNode, score: float) -> dict:
