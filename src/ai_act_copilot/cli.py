@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import textwrap
 
 from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.ingestion.index import run_ingestion
@@ -13,6 +14,7 @@ log = logging.getLogger(__name__)
 
 # Shown before any generated text, so the reader knows it comes from an AI system.
 NOTICE = "AI assistant for the EU AI Act. Answers are preliminary and not legal advice."
+PREVIEW_LINES = 4  # lines of cited text shown under each source; the result holds it all
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -68,10 +70,11 @@ def ask(question: str, version: str | None, unit_type: str | None, number: str |
     """Answer one question from the Act's text and print the answer with its sources.
 
     Input: the question and the optional search filters (version, unit type, number).
-    Output: none; prints the AI notice, the answer, the tag of each source it cites and any
-    citation that was removed. Exits with code 1 and a one-line message if no LLM key is set.
-    Why: one command shows the whole search-and-answer pipeline at work, and the tags let a
-    reader find each source in the Act and check the answer against it.
+    Output: none; prints the AI notice, the answer, the tag of each source it cites with the
+    start of the cited text, and any citation that was removed. Exits with code 1 and a
+    one-line message if no LLM key is set.
+    Why: one command shows the whole search-and-answer pipeline at work, and the tag and text
+    under each claim let a reader check the answer against the Act's own words.
     """
     try:
         result = answer(question, version=version, unit_type=unit_type, number=number)
@@ -82,7 +85,21 @@ def ask(question: str, version: str | None, unit_type: str | None, number: str |
         print("\nSources:")
         for source in result["sources"]:
             print(tag(source))
+            print(preview(source["text"]))
     if result["dropped"]:
         print("\nDropped (not among the sources):")
         for citation in result["dropped"]:
             print(f"[{citation}]")
+
+
+def preview(text: str, lines: int = PREVIEW_LINES) -> str:
+    """Show the start of a cited text, indented under its tag.
+
+    Input: the text and the number of lines to keep.
+    Output: the text wrapped to 88 columns and indented by 4 spaces, cut after the given
+    number of lines with an indented "…" line when there is more.
+    Why: a whole article can run to hundreds of words; the start is enough to see what was
+    cited, and the full text stays in the result for a reader that wants it.
+    """
+    wrapped = textwrap.wrap(text, width=88, initial_indent="    ", subsequent_indent="    ")
+    return "\n".join(wrapped[:lines] + (["    …"] if len(wrapped) > lines else []))

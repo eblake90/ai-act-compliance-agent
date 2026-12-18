@@ -11,7 +11,7 @@ from ai_act_copilot.rag.search import to_hit
 
 
 @cache
-def _default_collection() -> Collection:
+def default_collection() -> Collection:
     """Open the collection on disk once per process.
 
     Input: none.
@@ -35,7 +35,7 @@ def expand_pieces(hits: list[dict], collection: Collection | None = None) -> lis
     Why: a piece is the right size to find, but the reader needs the whole paragraph: an
     obligation's point (f) means little without the sentence it completes.
     """
-    collection = collection or _default_collection()
+    collection = collection or default_collection()
     expanded: list[dict] = []
     place: dict[tuple[str, str], int] = {}
     for hit in hits:

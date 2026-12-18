@@ -52,6 +52,25 @@ def cited_source(cited: str, sources: list[dict]) -> int | None:
     return None
 
 
+def cited_labels(text: str, sources: list[dict]) -> list[list[str]]:
+    """List, for each source, the citations a checked reply gives it, without the versions.
+
+    Input: a reply already passed through check_citations and the sources it cites.
+    Output: one list per source, in the same order, of its citations as written, such as
+    ["Article 5(1), point (f)"]; each citation once, in the order they appear.
+    Why: the text shown under a source should be the part the reply cited, which may be one
+    point of it rather than the whole unit.
+    """
+    labels: list[list[str]] = [[] for _ in sources]
+    for match in TAG.finditer(text):
+        cited = match[1].strip()
+        position = cited_source(cited, sources)
+        label = VERSION_TAIL.sub("", cited)
+        if position is not None and label not in labels[position]:
+            labels[position].append(label)
+    return labels
+
+
 def check_citations(reply: str, sources: list[dict]) -> tuple[str, list[dict], list[str]]:
     """Remove every citation from a reply that does not point to one of its sources.
 

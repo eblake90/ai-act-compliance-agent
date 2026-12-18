@@ -1,7 +1,14 @@
 import pytest
 
 from ai_act_copilot.rag import answer as answering
-from ai_act_copilot.rag.answer import DECLINE, DECLINE_BELOW, NOT_ANSWERED, answer, within_budget
+from ai_act_copilot.rag.answer import (
+    DECLINE,
+    DECLINE_BELOW,
+    NOT_ANSWERED,
+    answer,
+    cited_text,
+    within_budget,
+)
 
 
 def source(citation: str, version: str, score: float, text: str, **fields) -> dict:
@@ -22,13 +29,22 @@ BAN = source(
     title="Prohibited AI practices",
 )
 RECITAL = source("Recital 44", "original", 1.0, "Emotion recognition is unreliable.")
+POINT_F = "1. The following AI practices shall be prohibited: (f) emotion recognition at work."
+STORED = {("Article 5(1), point (f)", "consolidated"): POINT_F}  # what the fake index holds
 
 
 @pytest.fixture
 def found(monkeypatch):
-    """Make search return BAN and RECITAL, as already expanded, without the index."""
+    """Make search return BAN and RECITAL, as already expanded, and lookup read STORED."""
     monkeypatch.setattr(answering, "search", lambda question, **filters: [BAN, RECITAL])
     monkeypatch.setattr(answering, "expand_pieces", lambda hits: hits)
+    monkeypatch.setattr(answering, "lookup", fake_lookup)
+
+
+def fake_lookup(label: str, version: str) -> dict | None:
+    """Find a label in STORED, as lookup would in the index."""
+    text = STORED.get((label, version))
+    return {"citation": label, "version": version, "text": text} if text else None
 
 
 def test_low_best_score_declines_without_calling_the_model(monkeypatch):
@@ -74,7 +90,7 @@ def test_answer_keeps_valid_citations_and_lists_the_dropped(found):
     assert result["dropped"] == ["Article 99, original"]
     assert result["sources"] == [
         {"citation": "Article 5(1)", "version": "consolidated", "matched": BAN["matched"]}
-        | {"score": 3.0}
+        | {"score": 3.0, "text": POINT_F}
     ]
 
 
@@ -108,3 +124,34 @@ def test_budget_keeps_the_first_source_however_long():
     assert within_budget([long, short], words=10) == [long]
     assert within_budget([short, long], words=10) == [short]
     assert within_budget([short, short], words=10) == [short, short]
+
+
+def test_quotation_marks_are_removed_and_apostrophes_kept(found):
+    """Double quotation marks of any style are cut from the reply; apostrophes stay."""
+    reply = 'It is “banned” and "out", says the employer’s «rule» [Recital 44, original].'
+
+    result = answer("Is it allowed?", llm=lambda messages: reply)
+
+    assert (
+        result["answer"] == "It is banned and out, says the employer’s rule [Recital 44, original]."
+    )
+
+
+def test_the_model_is_told_not_to_quote(found):
+    """The rules tell the model to paraphrase and never use quotation marks."""
+    seen = []
+    answer(
+        "Is it allowed?", llm=lambda messages: seen.extend(messages) or "No [Recital 44, original]."
+    )
+
+    assert "never use quotation marks" in seen[0]["content"]
+
+
+def test_cited_text_is_the_one_cited_point_else_the_whole_source(monkeypatch):
+    """One cited label shows its stored text; several, or one not stored, show the source."""
+    monkeypatch.setattr(answering, "lookup", fake_lookup)
+    merged = BAN | {"version": "original, consolidated"}
+
+    assert cited_text(merged, ["Article 5(1), point (f)"]) == POINT_F
+    assert cited_text(BAN, ["Article 5(1), point (f)", "Article 5(1)(a)"]) == BAN["text"]
+    assert cited_text(BAN, ["Article 5(1), point (z)"]) == BAN["text"]

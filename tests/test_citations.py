@@ -1,4 +1,4 @@
-from ai_act_copilot.rag.citations import check_citations, cited_source, tag
+from ai_act_copilot.rag.citations import check_citations, cited_labels, cited_source, tag
 
 BAN = {
     "citation": "Article 5(1)",
@@ -66,3 +66,16 @@ def test_invented_citation_is_removed_and_listed():
     assert text == "Banned [Article 5(1), point (f), consolidated]. Fined."
     assert cited == [BAN]
     assert dropped == ["Article 99(3), consolidated"]
+
+
+def test_cited_labels_lists_each_sources_citations_as_written_without_versions():
+    """Each source gets the citations the reply gives it, once each, versions left off."""
+    reply = (
+        "Banned [Article 5(1), point (f), consolidated]. Also [Article 5(1)(a), consolidated]."
+        " Again [Article 5(1), point (f), consolidated]. Defined [Article 3, point (39), original]."
+    )
+
+    assert cited_labels(reply, [BAN, DEFINITION]) == [
+        ["Article 5(1), point (f)", "Article 5(1)(a)"],
+        ["Article 3, point (39)"],
+    ]

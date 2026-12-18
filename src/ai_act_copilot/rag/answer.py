@@ -6,7 +6,8 @@ from functools import cache
 from openai import OpenAI
 
 from ai_act_copilot.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
-from ai_act_copilot.rag.citations import check_citations, tag
+from ai_act_copilot.rag.citations import check_citations, cited_labels, tag
+from ai_act_copilot.rag.lookup import lookup
 from ai_act_copilot.rag.pieces import expand_pieces
 from ai_act_copilot.rag.search import search
 
@@ -21,11 +22,15 @@ DECLINE = (
 DECLINE_BELOW = -6.0
 NOT_ANSWERED = "The sources I found do not answer this."
 WORD_BUDGET = 2500  # words of source text sent to the model; a whole unit can be 900 words
+# Double quotation marks only: single ones are also apostrophes, and the Act's ‘real-time’.
+QUOTES = str.maketrans("", "", '"“”«»„')
 SYSTEM = f"""You answer questions about the EU AI Act, Regulation (EU) 2024/1689.
 Answer only from the sources in the user's message; use no outside knowledge.
 Each source starts with its tag in square brackets. After every claim, cite its source by \
 copying its tag exactly, for example [Article 5(1), consolidated]. You may add a point that \
 appears in the source's text, for example [Article 5(1), point (f), consolidated].
+Never quote the sources and never use quotation marks: say each point in your own words and \
+put the tag after it. The reader is shown the cited text itself.
 Prefer the consolidated text, unless the question asks about the original text or a change.
 If the sources do not answer the question, start your reply with exactly this sentence: \
 {NOT_ANSWERED} Then name the closest provisions among the sources, with their tags, and ask \
@@ -47,11 +52,13 @@ def answer(
 
     Input: the question, the search filters (as in rag.search) and a chat model (the one in
     config if None).
-    Output: {"answer", "declined", "sources", "dropped"}: the reply, whether the question
-    went unanswered, the sources the reply cites (citation, version, matched, score) and the
-    citations removed because they match no source.
+    Output: {"answer", "declined", "sources", "dropped"}: the reply without quotation marks,
+    whether the question went unanswered, the sources the reply cites (citation, version,
+    matched, score, and the text it cited, from the index) and the citations removed because
+    they match no source.
     Why: a lawyer must be able to check every claim against the Act, so a weak search, or a
-    reply none of whose citations can be traced to a source, gets the fixed decline.
+    reply none of whose citations can be traced to a source, gets the fixed decline; and the
+    Act's wording is shown from the index, so the model can never misquote it.
     """
     hits = search(question, top_k=5, version=version, unit_type=unit_type, number=number)
     if not hits or hits[0]["score"] < DECLINE_BELOW:
@@ -59,6 +66,7 @@ def answer(
     sources = within_budget(expand_pieces(hits))
     reply = (llm or default_llm)(prompt(question, sources))
     text, cited, dropped = check_citations(reply, sources)
+    text = text.translate(QUOTES)
     not_answered = text.startswith(NOT_ANSWERED)
     if not cited and not not_answered:
         return {"answer": DECLINE, "declined": True, "sources": [], "dropped": dropped}
@@ -67,10 +75,26 @@ def answer(
         "declined": not_answered,
         "sources": [
             {key: source[key] for key in ("citation", "version", "matched", "score")}
-            for source in cited
+            | {"text": cited_text(source, labels)}
+            for source, labels in zip(cited, cited_labels(text, cited), strict=True)
         ],
         "dropped": dropped,
     }
+
+
+def cited_text(source: dict, labels: list[str]) -> str:
+    """Fetch from the index the text a reply cited from one source.
+
+    Input: a source and the citations the reply gives it, as written (from cited_labels).
+    Output: the stored text of the one citation if there is one, such as the piece of
+    "Article 5(1), point (f)"; the whole source for several, or if the lookup finds nothing.
+    Why: the cited point is shorter and closer to the claim than the whole unit, and a source
+    that is both versions reads the same in each, so the consolidated text stands for both.
+    """
+    versions = source["version"].split(", ")
+    version = "consolidated" if "consolidated" in versions else versions[0]
+    found = lookup(labels[0], version) if len(labels) == 1 else None
+    return found["text"] if found else source["text"]
 
 
 def within_budget(sources: list[dict], words: int = WORD_BUDGET) -> list[dict]:

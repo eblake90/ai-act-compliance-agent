@@ -35,11 +35,13 @@ def test_failed_command_exits_with_code_one(monkeypatch):
 
 
 def test_ask_prints_the_notice_the_answer_its_sources_and_dropped_citations(monkeypatch, capsys):
-    """ask prints the AI notice, the answer, one tag per source and the removed citations."""
+    """ask prints the AI notice, the answer, each source's tag and text, and the removed ones."""
     result = {
         "answer": "Social scoring is banned [Article 5(1), consolidated].",
         "declined": False,
-        "sources": [{"citation": "Article 5(1)", "version": "consolidated"}],
+        "sources": [
+            {"citation": "Article 5(1)", "version": "consolidated", "text": "(a) Scoring."}
+        ],
         "dropped": ["Article 99, original"],
     }
     calls = []
@@ -55,6 +57,7 @@ def test_ask_prints_the_notice_the_answer_its_sources_and_dropped_citations(monk
         "",
         "Sources:",
         "[Article 5(1), consolidated]",
+        "    (a) Scoring.",
         "",
         "Dropped (not among the sources):",
         "[Article 99, original]",
@@ -84,3 +87,12 @@ def test_ask_without_a_key_exits_with_the_message_and_no_traceback(monkeypatch, 
 
     assert exit_info.value.code == "ai-act ask: LLM_API_KEY is not set"
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_preview_cuts_a_long_text_after_its_lines_and_marks_the_cut():
+    """A long cited text keeps its first lines, indented, and ends with a "…" line."""
+    long = cli.preview("word " * 100, lines=2)
+
+    assert long.splitlines()[2:] == ["    …"]
+    assert all(line.startswith("    word") and len(line) <= 88 for line in long.splitlines()[:2])
+    assert cli.preview("Short text.") == "    Short text."
