@@ -182,5 +182,89 @@
       "Article 4(2)",
       "Article 4(3)"
     ]
+  },
+  {
+    "id": "q23",
+    "half": "tune",
+    "question": "How do I register a company in Malta?",
+    "expected": []
+  },
+  {
+    "id": "q24",
+    "half": "tune",
+    "question": "What is the maximum GDPR fine for a data breach?",
+    "expected": []
+  },
+  {
+    "id": "q25",
+    "half": "tune",
+    "question": "What VAT rate applies to software sales in Germany?",
+    "expected": []
+  },
+  {
+    "id": "q26",
+    "half": "tune",
+    "question": "What does the United States executive order on artificial intelligence require?",
+    "expected": []
+  },
+  {
+    "id": "q27",
+    "half": "tune",
+    "question": "How do I fine-tune a large language model on my own data?",
+    "expected": []
+  },
+  {
+    "id": "q28",
+    "half": "tune",
+    "question": "How many days of annual leave do workers get in Malta?",
+    "expected": []
+  },
+  {
+    "id": "q29",
+    "half": "tune",
+    "question": "What consent do websites need before setting cookies under the ePrivacy Directive?",
+    "expected": []
+  },
+  {
+    "id": "q30",
+    "half": "check",
+    "question": "Who won the 2022 football World Cup?",
+    "expected": []
+  },
+  {
+    "id": "q31",
+    "half": "check",
+    "question": "What must gatekeepers do under the Digital Markets Act?",
+    "expected": []
+  },
+  {
+    "id": "q32",
+    "half": "check",
+    "question": "What is the corporate tax rate in Malta?",
+    "expected": []
+  },
+  {
+    "id": "q33",
+    "half": "check",
+    "question": "How long does a trade mark registration last in the European Union?",
+    "expected": []
+  },
+  {
+    "id": "q34",
+    "half": "check",
+    "question": "What capital must banks hold under the Basel III rules?",
+    "expected": []
+  },
+  {
+    "id": "q35",
+    "half": "check",
+    "question": "Which programming language is best for training neural networks?",
+    "expected": []
+  },
+  {
+    "id": "q36",
+    "half": "check",
+    "question": "How long may an employer keep CCTV footage of its staff?",
+    "expected": []
   }
 ]

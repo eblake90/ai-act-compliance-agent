@@ -1,4 +1,4 @@
-"""Measure how often search puts the expected part of the Act near the top."""
+"""Measure how well search finds the Act's answer, and how its best score marks the rest."""
 
 import json
 from collections.abc import Callable
@@ -13,7 +13,8 @@ DEPTH = 20  # how far down the hits we look for the expected citation
 def load_questions(path: Path = QUESTIONS) -> list[dict]:
     """Read the evaluation questions.
 
-    Input: a JSON file of objects with id, half ("tune" or "check"), question and expected.
+    Input: a JSON file of objects with id, half ("tune" or "check"), question and expected;
+    an empty expected list marks a question the Act does not answer.
     Output: the questions as a list of dicts, in file order.
     Why: the questions live in data, not code, so no search setting can be fitted to them.
     """
@@ -42,15 +43,22 @@ def score_retrieval(
 
     Input: the questions, the search function (rag.search by default) and how many hits to
     look at.
-    Output: one result per question with id, half, question and rank (None if not found).
+    Output: one result per question with id, half, question, rank (None if not found) and
+    best, the score of the top hit (None if there are no hits).
     Why: each question searches all chunks with no filter, the hardest case, so the score
-    shows what a later search step really adds.
+    shows what a later search step really adds; the best score is what a decline rule sees.
     """
-    return [
-        {key: q[key] for key in ("id", "half", "question")}
-        | {"rank": first_rank(search_fn(q["question"], top_k=depth), q["expected"])}
-        for q in questions
-    ]
+    results = []
+    for q in questions:
+        hits = search_fn(q["question"], top_k=depth)
+        results.append(
+            {key: q[key] for key in ("id", "half", "question")}
+            | {
+                "rank": first_rank(hits, q["expected"]),
+                "best": hits[0]["score"] if hits else None,
+            }
+        )
+    return results
 
 
 def summarise(results: list[dict], depth: int = DEPTH) -> dict[str, dict[str, int]]:
@@ -75,19 +83,52 @@ def summarise(results: list[dict], depth: int = DEPTH) -> dict[str, dict[str, in
     return summary
 
 
+def score_gap(in_scope: list[dict], out_of_scope: list[dict]) -> dict[str, dict[str, float]]:
+    """Compare the best scores of questions the Act answers with those it does not.
+
+    Input: score_retrieval results for in-scope questions and for out-of-scope ones.
+    Output: for each half, the lowest best score in scope, the highest out of scope and the
+    gap (the first minus the second), each only where the half has the scores for it.
+    Why: a decline rule needs a line between the two; a positive gap means a line inside it
+    keeps every in-scope question and declines every other, a negative gap means no line can.
+    """
+    gap: dict[str, dict[str, float]] = {}
+    for results, name, pick in (
+        (in_scope, "lowest in scope", min),
+        (out_of_scope, "highest out of scope", max),
+    ):
+        for result in results:
+            if result["best"] is None:
+                continue
+            half = gap.setdefault(result["half"], {})
+            half[name] = pick(half.get(name, result["best"]), result["best"])
+    for half in gap.values():
+        if len(half) == 2:
+            half["gap"] = half["lowest in scope"] - half["highest out of scope"]
+    return gap
+
+
 def main() -> None:
     """Print each question's rank and the summary for both halves.
 
     Input: none; reads the questions file and searches the index on disk.
-    Output: a table (id | half | rank | question) and one summary line per half, on stdout.
-    Why: one command gives the before and after numbers for each change to search.
+    Output: a table (id | half | rank | best score | question), one summary line per half
+    for the in-scope questions and the score gap per half, on stdout.
+    Why: one command gives the before and after numbers for each change to search, and the
+    numbers a decline line is set from.
     """
-    results = score_retrieval(load_questions())
-    for result in results:
+    questions = load_questions()
+    results = score_retrieval([q for q in questions if q["expected"]])
+    declined = score_retrieval([q for q in questions if not q["expected"]])
+    for result in results + declined:
         rank = result["rank"] or "-"
-        print(f"{result['id']} | {result['half']:5} | {rank:>2} | {result['question']}")
+        best = "-" if result["best"] is None else f"{result['best']:.2f}"
+        row = [result["id"], f"{result['half']:5}", f"{rank:>2}", f"{best:>6}", result["question"]]
+        print(" | ".join(row))
     for half, counts in summarise(results).items():
         print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
+    for half, scores in score_gap(results, declined).items():
+        print(f"{half} best scores: " + ", ".join(f"{k} {v:.2f}" for k, v in scores.items()))
 
 
 if __name__ == "__main__":

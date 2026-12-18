@@ -1,9 +1,9 @@
-from ai_act_copilot.evaluation import first_rank, score_retrieval, summarise
+from ai_act_copilot.evaluation import first_rank, score_gap, score_retrieval, summarise
 
 
-def hit(citation: str, parent: str = "") -> dict[str, str]:
+def hit(citation: str, parent: str = "", score: float = 0.0) -> dict:
     """Return a minimal search hit."""
-    return {"citation": citation, "parent": parent}
+    return {"citation": citation, "parent": parent, "score": score}
 
 
 def test_first_rank_finds_the_expected_citation():
@@ -41,3 +41,43 @@ def test_scores_are_counted_per_half():
         "tune": {"questions": 2, "top 1": 1, "top 5": 1, "within 20": 2},
         "check": {"questions": 1, "top 1": 0, "top 5": 0, "within 20": 0},
     }
+
+
+def test_best_is_the_top_hits_score_or_none():
+    """Each result keeps the score of its top hit, and None when search finds nothing."""
+    answers = {"a": [hit("X", score=2.5), hit("Y", score=1.0)], "b": []}
+    questions = [
+        {"id": "q1", "half": "tune", "question": "a", "expected": ["X"]},
+        {"id": "d1", "half": "tune", "question": "b", "expected": []},
+    ]
+
+    results = score_retrieval(questions, lambda question, top_k: answers[question])
+
+    assert [r["best"] for r in results] == [2.5, None]
+
+
+def test_score_gap_is_lowest_in_scope_against_highest_out_of_scope_per_half():
+    """Per half: the worst in-scope best score, the best out-of-scope one and their gap."""
+    in_scope = [
+        {"half": "tune", "best": 3.0},
+        {"half": "tune", "best": 0.5},
+        {"half": "check", "best": -2.0},
+    ]
+    out_of_scope = [
+        {"half": "tune", "best": -2.0},
+        {"half": "tune", "best": -1.0},
+        {"half": "check", "best": 1.0},
+    ]
+
+    assert score_gap(in_scope, out_of_scope) == {
+        "tune": {"lowest in scope": 0.5, "highest out of scope": -1.0, "gap": 1.5},
+        "check": {"lowest in scope": -2.0, "highest out of scope": 1.0, "gap": -3.0},
+    }
+
+
+def test_score_gap_skips_missing_scores_and_leaves_out_the_gap():
+    """A result with no hits is ignored; a half missing one side gets no gap."""
+    in_scope = [{"half": "tune", "best": 1.0}]
+    out_of_scope = [{"half": "tune", "best": None}]
+
+    assert score_gap(in_scope, out_of_scope) == {"tune": {"lowest in scope": 1.0}}
