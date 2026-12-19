@@ -9,6 +9,7 @@ from ai_act_copilot.rag.pieces import default_collection, join_pieces
 from ai_act_copilot.rag.search import to_hit
 
 WHOLE_ARTICLE = re.compile(r"Article (\d+[a-z]?)")
+WHOLE_ANNEX = re.compile(r"Annex ([IVX]+)")
 # a point named after a unit: written out ("Article 5(1), point (f)", "points (a) to (c)")
 # or glued on ("Article 5(1)(f)", "Annex III, point 3(b)")
 POINT_MARK = re.compile(r"(?P<unit>.+?)(?:, points? \(.+|(?P<glued>\(\w+\)))")
@@ -21,18 +22,21 @@ def lookup(
     """Find the Act's own text for one citation in one version.
 
     Input: a citation, such as "Article 50(1)", "Recital 44", "Annex III, point 4", a whole
-    article ("Article 50") or a point on a unit ("Article 5(1), point (f)"); the version;
-    the collection (the one on disk if None).
+    article or annex ("Article 50", "Annex III") or a point on a unit ("Article 5(1), point
+    (f)"); the version; the collection (the one on disk if None).
     Output: {citation, version, title, amendment, text, source_url}, or None if the version
-    has no such unit. A whole article joins its paragraphs in order; a point gives its stored
-    piece if there is one, else the unit it belongs to.
+    has no such unit. A whole article or annex joins its units in order; a point gives its
+    stored piece if there is one, else the unit it belongs to.
     Why: the text shown under a citation must come from the index, never from the model, and
     an exact filter finds it without a search that could return a near miss.
     """
     collection = collection or default_collection()
     article = WHOLE_ARTICLE.fullmatch(label)
     if article:
-        return _whole_article(label, article[1], version, collection)
+        return _whole(label, "article", article[1], version, collection)
+    annex = WHOLE_ANNEX.fullmatch(label)
+    if annex:
+        return _whole(label, "annex", annex[1], version, collection)
     return _unit_or_point(label, version, collection)
 
 
@@ -66,19 +70,51 @@ def _unit(citation: str, version: str, collection: Collection) -> dict | None:
     return _result(citation, version, [join_pieces(chunks)], chunks) if chunks else None
 
 
-def _whole_article(label: str, number: str, version: str, collection: Collection) -> dict | None:
-    """Fetch every unit of one article and join them in the Act's order.
+def units(
+    unit_type: str, number: str, version: str, collection: Collection | None = None
+) -> dict[str, str]:
+    """Fetch each unit of one article or annex, rebuilt from its pieces, in the Act's order.
 
-    Input: the label ("Article 50"), its number, the version and the collection.
-    Output: the article as lookup returns it, or None if the version does not have it.
-    Why: a question may cite a whole article, and its paragraphs are stored one by one.
+    Input: the unit type ("article" or "annex"), its number, the version and the collection
+    (the one on disk if None).
+    Output: {citation: text}, such as {"Article 6(1)": "1. ...", "Article 6(1a)": "1a. ..."};
+    empty if the version does not have it.
+    Why: a whole article reads as its units joined, and comparing two versions goes unit by
+    unit.
     """
-    chunks = _stored(collection, version, unit_type="article", number=number)
-    units: dict[str, list[dict]] = {}
-    for chunk in chunks:
-        units.setdefault(chunk["parent"] or chunk["citation"], []).append(chunk)
-    texts = [join_pieces(pieces) for pieces in units.values()]
+    collection = collection or default_collection()
+    chunks = _stored(collection, version, unit_type=unit_type, number=number)
+    return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
+
+
+def _whole(
+    label: str, unit_type: str, number: str, version: str, collection: Collection
+) -> dict | None:
+    """Fetch every unit of one article or annex and join them in the Act's order.
+
+    Input: the label ("Article 50", "Annex III"), its unit type and number, the version and
+    the collection.
+    Output: the article or annex as lookup returns it, or None if the version does not have it.
+    Why: a question may cite a whole article or annex, and its paragraphs or points are
+    stored one by one.
+    """
+    chunks = _stored(collection, version, unit_type=unit_type, number=number)
+    texts = [join_pieces(pieces) for pieces in _by_unit(chunks).values()]
     return _result(label, version, texts, chunks) if chunks else None
+
+
+def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
+    """Group chunks under the unit they belong to, keeping their order.
+
+    Input: chunks in the Act's order.
+    Output: {unit citation: its pieces}; a piece goes under its parent, a whole unit under
+    its own citation.
+    Why: a long unit is stored as pieces that must be joined back into one text.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for chunk in chunks:
+        grouped.setdefault(chunk["parent"] or chunk["citation"], []).append(chunk)
+    return grouped
 
 
 def _stored(collection: Collection, version: str, **fields: str) -> list[dict]:
@@ -102,14 +138,18 @@ def _act_order(chunk: dict) -> tuple:
     """Sort key that puts chunks in the Act's order.
 
     Input: a chunk from _stored.
-    Output: its paragraph, point and part as numbers and letters, so "1" < "1a" < "2" < "10"
-    and "(b)" < "(ba)" < "(c)"; an empty field (an intro) comes first.
+    Output: its section, paragraph, point and part as numbers and letters, so "1" < "1a" <
+    "2" < "10", "(b)" < "(ba)" < "(c)" and annex Section A < Section B; an empty field (an
+    intro) comes first.
     Why: plain text order would put paragraph 10 before paragraph 2.
     """
     metadata = chunk["metadata"]
-    fields = (metadata["paragraph"], metadata["point"], metadata["part"])
+    fields = (metadata["section"], metadata["paragraph"], metadata["point"], metadata["part"])
     return tuple(
-        [(0, int(bit), "") if bit.isdigit() else (1, 0, bit) for bit in NUMBER_PART.findall(f)]
+        [
+            (0, int(bit), "") if bit.isdigit() else (1, 0, bit)
+            for bit in NUMBER_PART.findall(f.lower())
+        ]
         for f in fields
     )
 

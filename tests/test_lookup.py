@@ -45,6 +45,19 @@ UNITS = [  # out of the Act's order on purpose: the lookup must put them back
     ),
     article("consolidated", "Article 5(1a)", "1a", "1a. Inserted.", amendment="inserted"),
     unit("consolidated", "annex", "III", "Annex III, point 4", "4. Employment: (a) hiring."),
+    *(
+        unit(
+            "consolidated",
+            "annex",
+            "VIII",
+            f"Annex VIII, Section {section}, point {point}",
+            f"{section}{point}.",
+            section=section,
+            point=point,
+        )
+        for section, point in [("B", "1"), ("A", "10"), ("A", "2")]
+    ),
+    unit("consolidated", "annex", "VIII", "Annex VIII", "Intro."),
     unit("original", "recital", "44", "Recital 44", "Emotion recognition is unreliable."),
 ]
 
@@ -84,6 +97,14 @@ def test_whole_article_joins_its_paragraphs_in_the_acts_order(stored):
         "2. Second.",
     ]
     assert whole["amendment"] == "amended"  # its paragraphs differ, so it is marked amended
+
+
+def test_whole_annex_reads_its_sections_and_points_in_the_acts_order(stored):
+    """A whole annex reads its intro, then Section A points 2 and 10, then Section B."""
+    whole = lookup("Annex VIII", collection=stored)
+    assert whole["citation"] == "Annex VIII"
+    assert whole["text"].splitlines() == ["Intro.", "A2.", "A10.", "B1."]
+    assert lookup("Annex VIII", version="original", collection=stored) is None
 
 
 def test_point_gives_its_stored_piece_however_it_is_written(stored):

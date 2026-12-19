@@ -6,6 +6,7 @@ import textwrap
 
 from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.ingestion.index import run_ingestion
+from ai_act_copilot.mcp_server import copilot_server
 from ai_act_copilot.rag.answer import answer
 from ai_act_copilot.rag.citations import tag
 from ai_act_copilot.rag.search import UNIT_TYPES
@@ -34,6 +35,7 @@ def main(argv: list[str] | None = None) -> None:
     ask_parser.add_argument("--version", choices=list(VERSIONS), help="search one version only")
     ask_parser.add_argument("--type", choices=UNIT_TYPES, help="search one kind of unit only")
     ask_parser.add_argument("--number", help='search one article or annex only, such as "6"')
+    commands.add_parser("serve", help="run the MCP server on stdin and stdout")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -44,6 +46,8 @@ def main(argv: list[str] | None = None) -> None:
             ingest()
         elif args.command == "ask":
             ask(args.question, args.version, args.type, args.number)
+        elif args.command == "serve":
+            copilot_server.main()
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
