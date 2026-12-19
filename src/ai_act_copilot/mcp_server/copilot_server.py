@@ -10,6 +10,7 @@ from ai_act_copilot.mcp_server.compare_versions import compare_versions
 from ai_act_copilot.mcp_server.get_article import get_article
 from ai_act_copilot.mcp_server.list_obligations import list_obligations
 from ai_act_copilot.mcp_server.search_ai_act import search_ai_act
+from ai_act_copilot.mcp_server.search_research_papers import search_research_papers
 
 INSTRUCTIONS = (
     "Tools over Regulation (EU) 2024/1689, the EU Artificial Intelligence Act, in two versions: "
@@ -26,6 +27,7 @@ for tool in (
     list_obligations,
     compare_versions,
     application_timeline,
+    search_research_papers,
 ):
     # A tool's docstring is the description the agent's model reads to choose it.
     server.add_tool(tool, description=cleandoc(tool.__doc__))
