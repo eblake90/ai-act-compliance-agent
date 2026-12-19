@@ -4,6 +4,7 @@ from inspect import cleandoc
 
 from mcp.server.mcpserver import MCPServer
 
+from ai_act_copilot.mcp_server.application_timeline import application_timeline
 from ai_act_copilot.mcp_server.classify_use_case import classify_use_case
 from ai_act_copilot.mcp_server.compare_versions import compare_versions
 from ai_act_copilot.mcp_server.get_article import get_article
@@ -24,6 +25,7 @@ for tool in (
     classify_use_case,
     list_obligations,
     compare_versions,
+    application_timeline,
 ):
     # A tool's docstring is the description the agent's model reads to choose it.
     server.add_tool(tool, description=cleandoc(tool.__doc__))

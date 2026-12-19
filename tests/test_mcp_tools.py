@@ -61,6 +61,7 @@ def test_tools_are_listed_with_descriptions_and_typed_schemas():
         "classify_use_case",
         "list_obligations",
         "compare_versions",
+        "application_timeline",
     }
     assert all(tool.description and tool.output_schema for tool in tools.values())
     search = tools["search_ai_act"]
