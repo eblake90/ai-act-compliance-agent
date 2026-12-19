@@ -1,8 +1,10 @@
 import asyncio
+import json
 
 import pytest
 from mcp import Client
 
+from ai_act_copilot.mcp_server import classify_use_case as classify
 from ai_act_copilot.mcp_server import get_article as article_tool
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
 from ai_act_copilot.mcp_server.copilot_server import server
@@ -54,7 +56,7 @@ def test_tools_are_listed_with_descriptions_and_typed_schemas():
             return (await client.list_tools()).tools
 
     tools = {tool.name: tool for tool in asyncio.run(run())}
-    assert set(tools) == {"search_ai_act", "get_article"}
+    assert set(tools) == {"search_ai_act", "get_article", "classify_use_case"}
     assert all(tool.description and tool.output_schema for tool in tools.values())
     search = tools["search_ai_act"]
     assert search.input_schema["required"] == ["query"]
@@ -141,3 +143,86 @@ def test_a_number_in_neither_version_is_reported_as_missing(looked_up):
 def test_a_call_without_exactly_one_valid_number_is_refused(looked_up, arguments):
     assert call("get_article", **arguments).is_error
     assert looked_up == []
+
+
+def fake_provision(label, version):
+    """Stand in for lookup: the five deciding provisions and the points inside them exist."""
+    unit = label.split("(")[0].split(",")[0]
+    if unit not in classify.DECIDING:
+        return None
+    return {"citation": label, "title": f"Title of {unit}", "text": "…", "source_url": "u"}
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Stand in for the chat model; set .reply to what it answers, read .messages it got."""
+
+    class Model:
+        def __init__(self):
+            self.reply, self.messages = "", []
+
+        def __call__(self, messages):
+            self.messages = messages
+            return self.reply
+
+    fake = Model()
+    monkeypatch.setattr(classify, "lookup", fake_provision)
+    monkeypatch.setattr(classify, "default_llm", fake)
+    return fake
+
+
+def test_classification_keeps_only_provisions_that_exist_among_those_shown(model):
+    model.reply = (
+        "```json\n"
+        + json.dumps(
+            {
+                "category": "high-risk",
+                "confidence": "high",
+                "provisions": ["Annex III, point 4", "Article 99", "Article 6(2)"],
+                "reasoning": "It ranks job applicants.",
+                "questions": ["Ignored unless unclear?"],
+            }
+        )
+        + "\n```"
+    )
+
+    result = call("classify_use_case", use_case_description="Rank CVs of job applicants.")
+
+    data = result.structured_content
+    assert (data["category"], data["confidence"]) == ("high-risk", "high")
+    assert [p["citation"] for p in data["supporting_provisions"]] == [
+        "Annex III, point 4",
+        "Article 6(2)",
+    ]
+    assert data["questions"] == []
+    assert data["notice"] == classify.NOTICE
+    shown = model.messages[1]["content"]
+    assert all(f"[{name}]" in shown for name in classify.DECIDING)
+    assert "Use case: Rank CVs of job applicants.\nSector: not stated" in shown
+
+
+def test_a_category_with_no_real_provision_behind_it_gets_low_confidence(model):
+    model.reply = json.dumps(
+        {"category": "prohibited", "confidence": "high", "provisions": ["Article 999"]}
+    )
+
+    data = call("classify_use_case", use_case_description="Scores citizens' behaviour.")
+    assert data.structured_content["confidence"] == "low"
+
+
+def test_an_unclear_case_returns_the_questions_that_would_settle_it(model):
+    questions = ["Does it rank job applicants?", "Does it decide promotions?", "A", "B", "C"]
+    model.reply = json.dumps(
+        {"category": "unclear", "confidence": "low", "provisions": [], "questions": questions}
+    )
+
+    data = call("classify_use_case", use_case_description="An AI tool that helps our HR team.")
+    assert data.structured_content["category"] == "unclear"
+    assert data.structured_content["questions"] == questions[:4]
+
+
+@pytest.mark.parametrize("reply", ["I think it is high-risk.", '{"category": "risky"}'])
+def test_a_reply_that_is_not_a_classification_is_an_error(model, reply):
+    model.reply = reply
+
+    assert call("classify_use_case", use_case_description="Rank CVs of job applicants.").is_error
