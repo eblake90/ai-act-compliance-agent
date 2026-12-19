@@ -4,6 +4,7 @@ from inspect import cleandoc
 
 from mcp.server.mcpserver import MCPServer
 
+from ai_act_copilot.mcp_server.get_article import get_article
 from ai_act_copilot.mcp_server.search_ai_act import search_ai_act
 
 INSTRUCTIONS = (
@@ -14,8 +15,9 @@ INSTRUCTIONS = (
 
 # WARNING keeps the server quiet on stderr, which a stdio client may show to its user.
 server = MCPServer("ai-act-copilot", instructions=INSTRUCTIONS, log_level="WARNING")
-# A tool's docstring is the description the agent's model reads to choose it.
-server.add_tool(search_ai_act, description=cleandoc(search_ai_act.__doc__))
+for tool in (search_ai_act, get_article):
+    # A tool's docstring is the description the agent's model reads to choose it.
+    server.add_tool(tool, description=cleandoc(tool.__doc__))
 
 
 def main() -> None:

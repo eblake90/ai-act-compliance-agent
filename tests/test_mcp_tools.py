@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from mcp import Client
 
+from ai_act_copilot.mcp_server import get_article as article_tool
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
 from ai_act_copilot.mcp_server.copilot_server import server
 
@@ -47,16 +48,18 @@ def searched(monkeypatch):
     return calls
 
 
-def test_search_tool_is_listed_with_a_description_and_typed_schemas():
+def test_tools_are_listed_with_descriptions_and_typed_schemas():
     async def run():
         async with Client(server) as client:
             return (await client.list_tools()).tools
 
-    [tool] = [tool for tool in asyncio.run(run()) if tool.name == "search_ai_act"]
-    assert tool.description.startswith("Search the EU AI Act")
-    assert tool.input_schema["required"] == ["query"]
-    assert tool.input_schema["properties"]["top_k"]["maximum"] == 10
-    assert "results" in tool.output_schema["properties"]
+    tools = {tool.name: tool for tool in asyncio.run(run())}
+    assert set(tools) == {"search_ai_act", "get_article"}
+    assert all(tool.description and tool.output_schema for tool in tools.values())
+    search = tools["search_ai_act"]
+    assert search.input_schema["required"] == ["query"]
+    assert search.input_schema["properties"]["top_k"]["maximum"] == 10
+    assert tools["get_article"].input_schema["properties"]["version"]["default"] == "consolidated"
 
 
 def test_search_returns_units_with_citation_version_and_link_and_drops_weak_ones(searched):
@@ -80,3 +83,61 @@ def test_a_call_outside_the_schema_is_refused_before_it_searches(searched):
 
     assert result.is_error
     assert searched == []
+
+
+STORED = {  # (label, version) -> what lookup returns
+    ("Article 6", "consolidated"): {"citation": "Article 6", "version": "consolidated"},
+    ("Annex III", "consolidated"): {"citation": "Annex III", "version": "consolidated"},
+    ("Article 10", "original"): {"citation": "Article 10", "version": "original"},
+}
+
+
+@pytest.fixture
+def looked_up(monkeypatch):
+    """Stand in for the exact lookup with STORED; record each label and version asked for."""
+    calls = []
+
+    def fake_lookup(label, version):
+        calls.append((label, version))
+        found = STORED.get((label, version))
+        return found and found | {"title": "T", "amendment": "", "text": "1. …", "source_url": "u"}
+
+    monkeypatch.setattr(article_tool, "lookup", fake_lookup)
+    return calls
+
+
+def test_article_is_looked_up_by_its_number_in_the_consolidated_version(looked_up):
+    result = call("get_article", article_number="6")
+
+    assert looked_up == [("Article 6", "consolidated")]
+    assert result.structured_content["citation"] == "Article 6"
+
+
+def test_annex_number_in_digits_or_lower_case_finds_the_roman_numeral(looked_up):
+    assert call("get_article", annex_number="3").structured_content["citation"] == "Annex III"
+    assert call("get_article", annex_number="iii").structured_content["citation"] == "Annex III"
+
+
+def test_a_number_only_in_the_other_version_says_where_it_is(looked_up):
+    result = call("get_article", article_number="10")
+
+    assert result.is_error
+    assert "Article 10 is not in the consolidated version. It is in the original one." in (
+        result.content[0].text
+    )
+
+
+def test_a_number_in_neither_version_is_reported_as_missing(looked_up):
+    result = call("get_article", article_number="999")
+
+    assert result.is_error
+    assert "Article 999 is not in the EU AI Act." in result.content[0].text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"article_number": "6", "annex_number": "III"}, {"article_number": "six"}],
+)
+def test_a_call_without_exactly_one_valid_number_is_refused(looked_up, arguments):
+    assert call("get_article", **arguments).is_error
+    assert looked_up == []
