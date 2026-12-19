@@ -10,6 +10,15 @@ from ai_act_copilot.mcp_server.search_ai_act import Version
 from ai_act_copilot.rag.lookup import lookup
 from ai_act_copilot.rag.search import stored_number
 
+ArticleNumber = Annotated[
+    str | None,
+    Field(pattern=r"^\d{1,3}[a-zA-Z]?$", description='An article number, such as "6" or "4a".'),
+]
+AnnexNumber = Annotated[
+    str | None,
+    Field(pattern=r"^([IVXivx]{1,5}|\d{1,2})$", description='An annex number, such as "III".'),
+]
+
 
 class Article(TypedDict):
     citation: str
@@ -21,14 +30,8 @@ class Article(TypedDict):
 
 
 def get_article(
-    article_number: Annotated[
-        str | None,
-        Field(pattern=r"^\d{1,3}[a-zA-Z]?$", description='An article number, such as "6" or "4a".'),
-    ] = None,
-    annex_number: Annotated[
-        str | None,
-        Field(pattern=r"^([IVXivx]{1,5}|\d{1,2})$", description='An annex number, such as "III".'),
-    ] = None,
+    article_number: ArticleNumber = None,
+    annex_number: AnnexNumber = None,
     version: Annotated[
         Version, Field(description="The version to read; consolidated is the text in force.")
     ] = "consolidated",
@@ -41,12 +44,7 @@ def get_article(
     Why: an exact lookup returns the whole article and nothing else, which a search cannot
     promise; use it whenever the user names an article or annex.
     """
-    if bool(article_number) == bool(annex_number):
-        raise ToolError("Give article_number or annex_number: one of them, not both.")
-    if article_number:
-        label = f"Article {article_number.lower()}"
-    else:
-        label = f"Annex {stored_number(annex_number, 'annex')}"
+    label = unit_label(article_number, annex_number)
     found = lookup(label, version)
     if found:
         return found
@@ -54,3 +52,18 @@ def get_article(
     if lookup(label, other):
         raise ToolError(f"{label} is not in the {version} version. It is in the {other} one.")
     raise ToolError(f"{label} is not in the EU AI Act.")
+
+
+def unit_label(article_number: str | None, annex_number: str | None) -> str:
+    """Name the article or annex a tool was asked for, as the index stores it.
+
+    Input: an article number or an annex number (exactly one of them).
+    Output: the label, such as "Article 4a" or "Annex III" (an annex "3" or "iii" becomes
+    "III").
+    Why: every tool that takes an article or annex number reads it the same way.
+    """
+    if bool(article_number) == bool(annex_number):
+        raise ToolError("Give article_number or annex_number: one of them, not both.")
+    if article_number:
+        return f"Article {article_number.lower()}"
+    return f"Annex {stored_number(annex_number, 'annex')}"

@@ -70,6 +70,23 @@ def _unit(citation: str, version: str, collection: Collection) -> dict | None:
     return _result(citation, version, [join_pieces(chunks)], chunks) if chunks else None
 
 
+def units(
+    unit_type: str, number: str, version: str, collection: Collection | None = None
+) -> dict[str, str]:
+    """Fetch each unit of one article or annex, rebuilt from its pieces, in the Act's order.
+
+    Input: the unit type ("article" or "annex"), its number, the version and the collection
+    (the one on disk if None).
+    Output: {citation: text}, such as {"Article 6(1)": "1. ...", "Article 6(1a)": "1a. ..."};
+    empty if the version does not have it.
+    Why: a whole article reads as its units joined, and comparing two versions goes unit by
+    unit.
+    """
+    collection = collection or default_collection()
+    chunks = _stored(collection, version, unit_type=unit_type, number=number)
+    return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
+
+
 def _whole(
     label: str, unit_type: str, number: str, version: str, collection: Collection
 ) -> dict | None:
@@ -82,11 +99,22 @@ def _whole(
     stored one by one.
     """
     chunks = _stored(collection, version, unit_type=unit_type, number=number)
-    units: dict[str, list[dict]] = {}
-    for chunk in chunks:
-        units.setdefault(chunk["parent"] or chunk["citation"], []).append(chunk)
-    texts = [join_pieces(pieces) for pieces in units.values()]
+    texts = [join_pieces(pieces) for pieces in _by_unit(chunks).values()]
     return _result(label, version, texts, chunks) if chunks else None
+
+
+def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
+    """Group chunks under the unit they belong to, keeping their order.
+
+    Input: chunks in the Act's order.
+    Output: {unit citation: its pieces}; a piece goes under its parent, a whole unit under
+    its own citation.
+    Why: a long unit is stored as pieces that must be joined back into one text.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for chunk in chunks:
+        grouped.setdefault(chunk["parent"] or chunk["citation"], []).append(chunk)
+    return grouped
 
 
 def _stored(collection: Collection, version: str, **fields: str) -> list[dict]:
