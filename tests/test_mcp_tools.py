@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 import pytest
 from mcp import Client
@@ -146,83 +145,40 @@ def test_a_call_without_exactly_one_valid_number_is_refused(looked_up, arguments
 
 
 def fake_provision(label, version):
-    """Stand in for lookup: the five deciding provisions and the points inside them exist."""
-    unit = label.split("(")[0].split(",")[0]
-    if unit not in classify.DECIDING:
+    """Stand in for lookup: the five deciding provisions exist."""
+    if label not in classify.DECIDING:
         return None
-    return {"citation": label, "title": f"Title of {unit}", "text": "…", "source_url": "u"}
+    return {
+        "citation": label,
+        "version": version,
+        "title": f"Title of {label}",
+        "amendment": "",
+        "text": "…",
+        "source_url": "u",
+    }
 
 
-@pytest.fixture
-def model(monkeypatch):
-    """Stand in for the chat model; set .reply to what it answers, read .messages it got."""
-
-    class Model:
-        def __init__(self):
-            self.reply, self.messages = "", []
-
-        def __call__(self, messages):
-            self.messages = messages
-            return self.reply
-
-    fake = Model()
+def test_classification_gives_the_agent_the_deciding_provisions(monkeypatch):
     monkeypatch.setattr(classify, "lookup", fake_provision)
-    monkeypatch.setattr(classify, "default_llm", fake)
-    return fake
+
+    result = call(
+        "classify_use_case", use_case_description="Rank CVs of job applicants.", sector="hiring"
+    )
+
+    data = result.structured_content
+    assert [p["citation"] for p in data["provisions"]] == list(classify.DECIDING)
+    assert {p["version"] for p in data["provisions"]} == {"consolidated"}
+    assert data["use_case"] == "Rank CVs of job applicants.\nSector: hiring"
+    assert data["categories"][-1] == "unclear"
+    assert data["notice"] == classify.NOTICE
 
 
-def test_classification_keeps_only_provisions_that_exist_among_those_shown(model):
-    model.reply = (
-        "```json\n"
-        + json.dumps(
-            {
-                "category": "high-risk",
-                "confidence": "high",
-                "provisions": ["Annex III, point 4", "Article 99", "Article 6(2)"],
-                "reasoning": "It ranks job applicants.",
-                "questions": ["Ignored unless unclear?"],
-            }
-        )
-        + "\n```"
+def test_a_missing_deciding_provision_is_an_error(monkeypatch):
+    monkeypatch.setattr(
+        classify, "lookup", lambda label, version: None if label == "Annex I" else {}
     )
 
     result = call("classify_use_case", use_case_description="Rank CVs of job applicants.")
 
-    data = result.structured_content
-    assert (data["category"], data["confidence"]) == ("high-risk", "high")
-    assert [p["citation"] for p in data["supporting_provisions"]] == [
-        "Annex III, point 4",
-        "Article 6(2)",
-    ]
-    assert data["questions"] == []
-    assert data["notice"] == classify.NOTICE
-    shown = model.messages[1]["content"]
-    assert all(f"[{name}]" in shown for name in classify.DECIDING)
-    assert "Use case: Rank CVs of job applicants.\nSector: not stated" in shown
-
-
-def test_a_category_with_no_real_provision_behind_it_gets_low_confidence(model):
-    model.reply = json.dumps(
-        {"category": "prohibited", "confidence": "high", "provisions": ["Article 999"]}
-    )
-
-    data = call("classify_use_case", use_case_description="Scores citizens' behaviour.")
-    assert data.structured_content["confidence"] == "low"
-
-
-def test_an_unclear_case_returns_the_questions_that_would_settle_it(model):
-    questions = ["Does it rank job applicants?", "Does it decide promotions?", "A", "B", "C"]
-    model.reply = json.dumps(
-        {"category": "unclear", "confidence": "low", "provisions": [], "questions": questions}
-    )
-
-    data = call("classify_use_case", use_case_description="An AI tool that helps our HR team.")
-    assert data.structured_content["category"] == "unclear"
-    assert data.structured_content["questions"] == questions[:4]
-
-
-@pytest.mark.parametrize("reply", ["I think it is high-risk.", '{"category": "risky"}'])
-def test_a_reply_that_is_not_a_classification_is_an_error(model, reply):
-    model.reply = reply
-
-    assert call("classify_use_case", use_case_description="Rank CVs of job applicants.").is_error
+    assert result.is_error
+    assert "ai-act ingest" in result.content[0].text
