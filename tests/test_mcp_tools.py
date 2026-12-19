@@ -56,7 +56,7 @@ def test_tools_are_listed_with_descriptions_and_typed_schemas():
             return (await client.list_tools()).tools
 
     tools = {tool.name: tool for tool in asyncio.run(run())}
-    assert set(tools) == {"search_ai_act", "get_article", "classify_use_case"}
+    assert set(tools) == {"search_ai_act", "get_article", "classify_use_case", "list_obligations"}
     assert all(tool.description and tool.output_schema for tool in tools.values())
     search = tools["search_ai_act"]
     assert search.input_schema["required"] == ["query"]
