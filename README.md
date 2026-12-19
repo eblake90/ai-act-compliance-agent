@@ -87,6 +87,32 @@ Sources:
 
 Each claim ends with a citation tag. The text under each source is read from the index, not written by the model, so a reader can check every claim against the Act's own words. A question the Act's text does not answer is declined instead of guessed: with a fixed reply when nothing close is found, or with the model saying that the sources do not answer it. `--version`, `--type` and `--number` limit the search, for example `--version original` or `--type annex --number III`.
 
+## The MCP server
+
+```bash
+ai-act serve
+```
+
+This starts an MCP server on stdin and stdout, so any MCP client can start it, list its tools and call them. Run it from the repository folder, since it reads the index from `data/index/`. A client that takes a command can use:
+
+```json
+{"command": "ai-act", "args": ["serve"]}
+```
+
+Each tool has a typed input schema and a structured output, and its description tells the calling model when to use it. Every result names the citation, the version and a link to EUR-Lex.
+
+| Tool | Input | Returns |
+| --- | --- | --- |
+| `search_ai_act` | a question; optional version, unit type, number, top_k | the best-matching provisions as whole units, or none and a note when the Act has no good match |
+| `get_article` | an article or annex number; version (consolidated by default) | the full text of the article or annex, in the Act's order |
+| `classify_use_case` | a description of the AI system; optional sector | the full text of the provisions that decide the risk category, from which the agent's model picks the category and a confidence |
+| `list_obligations` | a role (provider, deployer, importer, distributor) and a risk category | the provisions that set that role's duties |
+| `compare_versions` | an article or annex number | what changed between the 2024 text and the consolidated text, with both wordings |
+| `application_timeline` | version (consolidated by default) | the dates from which each part of the Act applies, with the clause that says so |
+| `search_research_papers` | topic words, quoted phrases kept whole; number of papers | papers from arXiv with title, authors, date, summary and link |
+
+No tool calls a chat model: the agent's model does all the judging. `search_research_papers` calls the arXiv API and waits 3 seconds between requests. The other tools work offline. The choices behind each tool are in [docs/decisions.md](docs/decisions.md#mcp-server-and-tools).
+
 ## Measure retrieval
 
 ```bash
