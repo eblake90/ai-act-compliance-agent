@@ -1,0 +1,28 @@
+"""The MCP server that offers the copilot's tools to any MCP client."""
+
+from inspect import cleandoc
+
+from mcp.server.mcpserver import MCPServer
+
+from ai_act_copilot.mcp_server.search_ai_act import search_ai_act
+
+INSTRUCTIONS = (
+    "Tools over Regulation (EU) 2024/1689, the EU Artificial Intelligence Act, in two versions: "
+    '"original" (as published in 2024) and "consolidated" (as amended, the text in force). '
+    "Every result carries the citation and version to quote."
+)
+
+# WARNING keeps the server quiet on stderr, which a stdio client may show to its user.
+server = MCPServer("ai-act-copilot", instructions=INSTRUCTIONS, log_level="WARNING")
+# A tool's docstring is the description the agent's model reads to choose it.
+server.add_tool(search_ai_act, description=cleandoc(search_ai_act.__doc__))
+
+
+def main() -> None:
+    """Run the server on stdin and stdout until the client disconnects.
+
+    Input: none.
+    Output: none; the server speaks the MCP protocol on stdout, so nothing else may print there.
+    Why: over stdio an agent starts the server as a child process, with no port to open.
+    """
+    server.run("stdio")
