@@ -107,11 +107,29 @@ Each tool has a typed input schema and a structured output, and its description 
 | `get_article` | an article or annex number; version (consolidated by default) | the full text of the article or annex, in the Act's order |
 | `classify_use_case` | a description of the AI system; optional sector | the full text of the provisions that decide the risk category, from which the agent's model picks the category and a confidence |
 | `list_obligations` | a role (provider, deployer, importer, distributor) and a risk category | the provisions that set that role's duties |
-| `compare_versions` | an article or annex number | what changed between the 2024 text and the consolidated text, with both wordings |
+| `compare_versions` | an article, annex or chapter number | what changed between the 2024 text and the consolidated text, with both wordings |
 | `application_timeline` | version (consolidated by default) | the dates from which each part of the Act applies, with the clause that says so |
 | `search_research_papers` | topic words, quoted phrases kept whole; number of papers | papers from arXiv with title, authors, date, summary and link |
 
 No tool calls a chat model: the agent's model does all the judging. `search_research_papers` calls the arXiv API and waits 3 seconds between requests. The other tools work offline. The choices behind each tool are in [docs/decisions.md](docs/decisions.md#mcp-server-and-tools).
+
+## Chat with the copilot
+
+```bash
+ai-act chat
+```
+
+This opens a conversation with the compliance agent. It needs `LLM_API_KEY` in `.env`, as `ai-act ask` does, and runs from the repository folder. The agent starts the MCP server (`ai-act serve`) as a child process and asks it which tools it has, then answers each message by calling those tools: it may classify a use case, list the duties for a role and read the full article in one turn. Follow-up questions use the same conversation. Type `exit` or press Ctrl-D to stop.
+
+The chat prints the AI notice once. For each message it then prints each tool call as it finishes, with its inputs and seconds, then the answer with a citation tag after each claim. Under "Sources" it prints the Act's own text for each citation. Under "Removed" it lists any citation the check took out.
+
+Every turn is written to an SQLite audit database, `data/audit/audit.db`. Table `turns` holds the time, the session, the model, the question, the answer or the error, the sources, the removed citations, the tokens used and the seconds taken. Table `agent_tool_calls` holds each tool call the agent made in that turn, in order, with its inputs, output, seconds and whether it failed. The MCP server also logs every call it answers, from any client, in table `mcp_calls`. Rows cannot be changed or deleted through SQL. Any SQLite tool can read the database, for example:
+
+```bash
+sqlite3 data/audit/audit.db "SELECT time, question, answer FROM turns ORDER BY id DESC LIMIT 5"
+```
+
+The database is git-ignored, since it holds what users typed.
 
 ## Measure retrieval
 

@@ -1,4 +1,11 @@
-from ai_act_copilot.rag.citations import check_citations, cited_labels, cited_source, tag
+from ai_act_copilot.rag.citations import (
+    check_against_act,
+    check_citations,
+    cited_labels,
+    cited_source,
+    named_units,
+    tag,
+)
 
 BAN = {
     "citation": "Article 5(1)",
@@ -57,6 +64,14 @@ def test_point_labels_glued_to_the_citation_follow_the_same_rule():
     assert cited_source("Annex III, point 3(b)(x), original", [education]) is None
 
 
+def test_a_missing_comma_before_point_still_matches_the_source():
+    sources = [
+        {"citation": "Annex III, point 4", "version": "consolidated", "text": "(a) recruitment"}
+    ]
+
+    assert cited_source("Annex III point 4(a), consolidated", sources) == 0
+
+
 def test_invented_citation_is_removed_and_listed():
     """A citation with no source is cut from the reply; the sources cited come back in order."""
     reply = "Banned [Article 5(1), point (f), consolidated]. Fined [Article 99(3), consolidated]."
@@ -79,3 +94,116 @@ def test_cited_labels_lists_each_sources_citations_as_written_without_versions()
         ["Article 5(1), point (f)", "Article 5(1)(a)"],
         ["Article 3, point (39)"],
     ]
+
+
+ACT = {  # (citation, version) -> the unit lookup would return
+    ("Article 6(2)", "consolidated"): {"citation": "Article 6(2)", "text": "2. ... Annex III ..."},
+    ("Article 6(2)", "original"): {"citation": "Article 6(2)", "text": "2. ... Annex III ..."},
+    ("Article 6(1a)", "consolidated"): {"citation": "Article 6(1a)", "text": "1a. ..."},
+    ("Article 6, point (9)", "consolidated"): {"citation": "Article 6", "text": "... (9) ..."},
+    ("Annex III, point 4(a)", "consolidated"): {
+        "citation": "Annex III, point 4",
+        "text": "4. Employment: (a) recruitment; (b) promotion.",
+    },
+    ("Article 5(1)(c)", "consolidated"): {
+        "citation": "Article 5(1), point (c)",
+        "text": "(c) the evaluation or classification of natural persons ...",
+    },
+    ("Article 16, point (a)", "consolidated"): {
+        "citation": "Article 16, point (a)",
+        "text": "(a) ensure that their high-risk AI systems are compliant;",
+    },
+    ("Annex III, point 4(c)", "consolidated"): {
+        "citation": "Annex III, point 4",
+        "text": "4. Employment: (a) recruitment; (b) promotion.",
+    },
+}
+
+
+def find(citation, version):
+    return ACT.get((citation, version))
+
+
+def test_named_units_lists_every_article_annex_and_recital_in_a_result():
+    result = {
+        "citation": "Article 6",
+        "results": [{"citation": "Article 5(1), point (c)"}, {"citation": "Recital 31"}],
+        "provisions": [{"citation": "Annex III", "text": "see Article 49"}],
+        "note": "",
+    }
+
+    assert named_units(result) == {"Article 6", "Article 5", "Recital 31", "Annex III"}
+    assert named_units("not a result") == set()
+
+
+def test_part_of_a_shown_article_is_kept_when_the_act_has_it():
+    reply = "High-risk [Article 6(2), consolidated] under [Annex III, point 4(a), consolidated]."
+
+    text, cited, dropped = check_against_act(reply, {"Article 6", "Annex III"}, find)
+
+    assert text == reply and dropped == []
+    assert [unit["citation"] for unit in cited] == ["Article 6(2)", "Annex III, point 4"]
+
+
+def test_citation_is_removed_when_not_shown_missing_or_in_the_wrong_version():
+    reply = (
+        "A [Article 6(2), consolidated] B [Article 26(1), consolidated] "
+        "C [Article 6(9), consolidated] D [Article 6(1a), original] "
+        "E [Annex III, point 4(c), consolidated] F [Article 6(1)–(3), consolidated]."
+    )
+
+    text, _, dropped = check_against_act(reply, {"Article 6", "Annex III"}, find)
+
+    assert text == "A [Article 6(2), consolidated] B C D E F."
+    assert dropped == [
+        "Article 26(1), consolidated",  # its article was never shown by a tool
+        "Article 6(9), consolidated",  # the Act has no such paragraph
+        "Article 6(1a), original",  # inserted later: not in the original
+        "Annex III, point 4(c), consolidated",  # point 4 has no (c)
+        "Article 6(1)–(3), consolidated",  # a range, not one provision
+    ]
+
+
+def test_citation_naming_both_versions_needs_both():
+    reply = "[Article 6(2), original, consolidated] [Article 6(1a), original, consolidated]"
+
+    text, cited, dropped = check_against_act(reply, {"Article 6"}, find)
+
+    assert text == "[Article 6(2), original, consolidated]"
+    assert cited[0]["version"] == "original, consolidated"
+    assert dropped == ["Article 6(1a), original, consolidated"]
+
+
+def test_points_written_in_short_form_are_kept_when_the_act_has_them():
+    reply = (
+        "Banned [Article 5(1)(c), consolidated]. Providers must [Article 16(a), consolidated] "
+        "but not [Article 16(m), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 5", "Article 16"}, find)
+
+    assert text == (
+        "Banned [Article 5(1)(c), consolidated]. Providers must [Article 16(a), consolidated] "
+        "but not."
+    )
+    assert [unit["citation"] for unit in cited] == [
+        "Article 5(1), point (c)",
+        "Article 16, point (a)",
+    ]
+    assert dropped == ["Article 16(m), consolidated"]
+
+
+def test_a_missing_paragraph_is_not_saved_by_the_whole_article_it_falls_back_to():
+    _, _, dropped = check_against_act("[Article 6(9), consolidated]", {"Article 6"}, find)
+
+    assert dropped == ["Article 6(9), consolidated"]
+
+
+def test_a_point_cited_without_the_comma_before_it_is_kept_when_the_act_has_it():
+    reply = "High-risk [Annex III point 4(a), consolidated] but not [Annex III point 4(z), consolidated]."
+
+    text, cited, dropped = check_against_act(reply, {"Annex III"}, find)
+
+    assert text == "High-risk [Annex III point 4(a), consolidated] but not."
+    assert [unit["citation"] for unit in cited] == ["Annex III, point 4"]
+    assert dropped == ["Annex III point 4(z), consolidated"]

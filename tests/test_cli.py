@@ -1,3 +1,4 @@
+import contextlib
 from collections import Counter
 
 import pytest
@@ -96,3 +97,93 @@ def test_preview_cuts_a_long_text_after_its_lines_and_marks_the_cut():
     assert long.splitlines()[2:] == ["    …"]
     assert all(line.startswith("    word") and len(line) <= 88 for line in long.splitlines()[:2])
     assert cli.preview("Short text.") == "    Short text."
+
+
+TURN = {
+    "answer": "Chatbots must tell users they talk to an AI [Article 50(1), consolidated].",
+    "sources": [
+        {
+            "citation": "Article 50(1)",
+            "version": "consolidated",
+            "text": "1. Providers shall ensure that AI systems intended to interact directly ...",
+        }
+    ],
+    "removed_citations": ["Article 52, consolidated"],
+}
+CALL = {
+    "tool": "search_ai_act",
+    "arguments": {"query": "chatbot"},
+    "seconds": 0.84,
+    "failed": False,
+}
+
+
+@pytest.fixture
+def agent(monkeypatch):
+    """Stand in for the model client, the agent and its conversation; record the questions."""
+    asked = []
+
+    @contextlib.asynccontextmanager
+    async def fake_open_agent(client):
+        yield "agent"
+
+    class FakeConversation:
+        def __init__(self, agent, on_tool_call):
+            self.on_tool_call = on_tool_call
+
+        async def ask(self, question):
+            asked.append(question)
+            if question == "break":
+                raise TimeoutError("model did not answer")
+            self.on_tool_call(CALL)
+            return TURN
+
+    monkeypatch.setattr(cli, "chat_client", lambda: "client")
+    monkeypatch.setattr(cli, "open_agent", fake_open_agent)
+    monkeypatch.setattr(cli, "Conversation", FakeConversation)
+    return asked
+
+
+def reader(*lines):
+    """Stand in for input(): give the lines in order, then end the input like Ctrl-D."""
+    pending = list(lines)
+
+    def read(prompt):
+        if not pending:
+            raise EOFError
+        return pending.pop(0)
+
+    return read
+
+
+def test_chat_prints_the_notice_once_then_calls_answer_sources_and_removed(agent, capsys):
+    cli.chat(reader("Chatbot duties?", "", "And for deployers?", "exit", "never asked"))
+
+    out = capsys.readouterr().out
+    assert out.count(cli.NOTICE) == 1 and out.startswith(cli.NOTICE)
+    assert agent == ["Chatbot duties?", "And for deployers?"]
+    assert "  tool search_ai_act(query='chatbot') 0.8 s\n" in out
+    assert "Copilot: Chatbots must tell users they talk to an AI" in out
+    assert "[Article 50(1), consolidated]\n    1. Providers shall ensure" in out
+    assert (
+        "Removed (no tool showed it, or the Act does not hold it):\n[Article 52, consolidated]"
+        in out
+    )
+
+
+def test_failed_turn_is_one_line_and_the_chat_goes_on(agent, capsys):
+    cli.chat(reader("break", "Chatbot duties?"))
+
+    out = capsys.readouterr().out
+    assert "That question failed (TimeoutError). Please ask again." in out
+    assert agent == ["break", "Chatbot duties?"] and "Copilot: Chatbots" in out
+
+
+def test_chat_without_a_key_exits_with_the_message_and_no_traceback(monkeypatch):
+    def no_key():
+        raise RuntimeError("LLM_API_KEY is not set: add it to .env (see .env.example).")
+
+    monkeypatch.setattr(cli, "chat_client", no_key)
+
+    with pytest.raises(SystemExit, match="ai-act chat: LLM_API_KEY is not set"):
+        cli.chat(reader())

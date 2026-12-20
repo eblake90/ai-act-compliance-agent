@@ -87,6 +87,28 @@ def units(
     return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
 
 
+def chapter_articles(chapter: str, collection: Collection | None = None) -> tuple[str, list[str]]:
+    """List the articles of one chapter, from both versions, in number order.
+
+    Input: the chapter number as the Act writes it, such as "III", and the collection (the
+    one on disk if None).
+    Output: the chapter's title and its article numbers, such as ("High-risk AI systems",
+    ["6", "7", ...]); ("", []) if the Act has no such chapter.
+    Why: comparing a chapter means comparing each of its articles, including one that only
+    one version has.
+    """
+    collection = collection or default_collection()
+    stored = collection.get(
+        where={"$and": [{"unit_type": "article"}, {"chapter": chapter}]}, include=["metadatas"]
+    )
+    titles = {m["version"]: m["chapter_title"] for m in stored["metadatas"]}
+    numbers = {m["number"] for m in stored["metadatas"]}
+    order = sorted(
+        numbers, key=lambda n: [int(b) if b.isdigit() else b for b in NUMBER_PART.findall(n)]
+    )
+    return titles.get("consolidated") or titles.get("original", ""), order
+
+
 def _whole(
     label: str, unit_type: str, number: str, version: str, collection: Collection
 ) -> dict | None:

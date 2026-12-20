@@ -11,10 +11,14 @@ from ai_act_copilot.ingestion.parse import UNIT_KEYS
 from ai_act_copilot.mcp_server.compare_versions import compare_versions
 from ai_act_copilot.rag import lookup
 
+CHAPTERS = {"1": ("I", "General provisions"), "6": ("III", "High-risk AI systems")}
+
 
 def paragraph(version: str, number: str, label: str, text: str) -> dict:
     """Return one stored paragraph of an article, as the parser would."""
+    chapter, title = CHAPTERS.get(number, CHAPTERS["6"])
     fields = {"version": version, "unit_type": "article", "number": number, "paragraph": label}
+    fields |= {"chapter": chapter, "chapter_title": title}
     fields |= {"citation": f"Article {number}({label})", "text": text, "title": "A title"}
     return {key: fields.get(key, "") for key in UNIT_KEYS}
 
@@ -31,6 +35,8 @@ UNITS = [
     paragraph("original", "1", "1", "1. Same."),
     paragraph("consolidated", "1", "1", "1. Same."),
     paragraph("consolidated", "4a", "1", "1. New article."),
+    paragraph("original", "7", "1", "1. Kept."),
+    paragraph("consolidated", "7", "1", "1. Kept."),
 ]
 
 
@@ -73,3 +79,30 @@ def test_an_article_only_in_the_consolidated_version_is_all_inserted():
 def test_an_unknown_article_is_an_error():
     with pytest.raises(ToolError, match="Article 999 is not in the EU AI Act."):
         compare_versions(article_number="999")
+
+
+def test_a_chapter_gives_the_changed_units_of_its_articles_and_the_articles_left_unchanged():
+    result = compare_versions(chapter_number="3")
+
+    assert [(c["citation"], c["change"]) for c in result["changed"]] == [
+        ("Article 4a(1)", "inserted"),
+        ("Article 6(1a)", "inserted"),
+        ("Article 6(2)", "amended"),
+        ("Article 6(3)", "deleted"),
+    ]
+    assert result["unchanged"] == ["Article 7"]
+    assert result["summary"] == (
+        "Chapter III (High-risk AI systems): 2 of 3 articles changed, "
+        "4 units in all (2 inserted, 1 amended, 1 deleted)."
+    )
+    assert compare_versions(chapter_number="I")["summary"] == (
+        "Chapter I (General provisions): no changes."
+    )
+
+
+def test_exactly_one_of_article_annex_or_chapter_is_needed():
+    for given in ({}, {"article_number": "6", "chapter_number": "III"}):
+        with pytest.raises(ToolError, match="one of them"):
+            compare_versions(**given)
+    with pytest.raises(ToolError, match="Chapter XII is not in the EU AI Act."):
+        compare_versions(chapter_number="12")
