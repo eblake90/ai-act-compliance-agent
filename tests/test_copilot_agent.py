@@ -10,6 +10,7 @@ from ai_act_copilot.agent.copilot_agent import Conversation, open_agent
 from ai_act_copilot.audit_log import connect
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
 from ai_act_copilot.mcp_server.copilot_server import server
+from ai_act_copilot.rag import citations
 
 HIT = {
     "citation": "Article 5(1)",
@@ -62,6 +63,15 @@ def tool_results(messages):
         for content in message.contents
         if content.type == "function_result"
     ]
+
+
+@pytest.fixture(autouse=True)
+def act(monkeypatch):
+    """Stand in for the index: the Act holds only HIT, in the consolidated version."""
+    found = {(HIT["citation"], HIT["version"]): HIT}
+    monkeypatch.setattr(
+        citations, "lookup", lambda citation, version: found.get((citation, version))
+    )
 
 
 @pytest.fixture
@@ -164,3 +174,32 @@ def test_each_turn_keeps_only_its_own_tool_calls(searched):
     first, second = converse(chat, "Is social scoring banned?", "Thanks")
 
     assert len(first["tool_calls"]) == 1 and second["tool_calls"] == []
+
+
+def test_answer_keeps_only_citations_the_tools_showed_and_the_act_holds(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}),
+        "Banned [Article 5(1), consolidated], see also [Article 99(1), consolidated].",
+    )
+
+    [turn] = converse(chat, "Is social scoring banned?")
+
+    assert turn["answer"] == "Banned [Article 5(1), consolidated], see also."
+    assert [source["citation"] for source in turn["sources"]] == ["Article 5(1)"]
+    assert turn["removed_citations"] == ["Article 99(1), consolidated"]
+    with closing(connect()) as db:
+        [(removed,)] = db.execute("SELECT removed_citations FROM turns").fetchall()
+    assert removed == '["Article 99(1), consolidated"]'
+
+
+def test_follow_up_may_cite_what_an_earlier_turn_showed(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}),
+        "Yes [Article 5(1), consolidated].",
+        "As said, [Article 5(1), consolidated].",
+    )
+
+    _, second = converse(chat, "Is social scoring banned?", "Remind me why?")
+
+    assert second["removed_citations"] == [] and second["tool_calls"] == []
+    assert second["answer"] == "As said, [Article 5(1), consolidated]."

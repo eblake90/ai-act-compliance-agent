@@ -1,8 +1,10 @@
 """Tag sources for the chat model and check the citations in its reply against them."""
 
 import re
+from collections.abc import Callable
 
 from ai_act_copilot.config import VERSIONS
+from ai_act_copilot.rag.lookup import lookup
 
 TAG = re.compile(r"\s?\[([^\[\]]+)\]")
 VERSION_TAIL = re.compile(rf"(?:, (?:{'|'.join(VERSIONS)}))+$")
@@ -11,6 +13,8 @@ POINTS = re.compile(r", points? ((?:\(\w+\))+(?:(?: ?[–-] ?|, and |, | and | t
 # labels written straight after the citation, as in "Article 5(1)(f)" or "point 3(b)"
 GLUED = re.compile(r"(?:\(\w+\))+")
 LABEL = re.compile(r"\(\w+\)")
+# the article, annex or recital a citation sits in, such as "Article 6" in "Article 6(2)"
+UNIT_NAME = re.compile(r"Article \d+[a-z]?|Annex [IVX]+|Recital \d+")
 
 
 def tag(source: dict) -> str:
@@ -94,3 +98,76 @@ def check_citations(reply: str, sources: list[dict]) -> tuple[str, list[dict], l
 
     text = TAG.sub(keep_if_real, reply).strip()
     return text, [sources[position] for position in sorted(cited)], dropped
+
+
+def named_units(result: object) -> set[str]:
+    """Name the articles, annexes and recitals that a tool result shows.
+
+    Input: a tool result, parsed from JSON.
+    Output: the name behind every "citation" in it, at any depth, such as {"Article 6",
+    "Annex III", "Recital 31"}.
+    Why: the agent may cite only what its tools showed it; a tool shows whole articles and
+    annexes as well as single paragraphs, so the check works on the name they sit in.
+    """
+    if isinstance(result, list):
+        return set().union(*(named_units(item) for item in result))
+    if not isinstance(result, dict):
+        return set()
+    names = set().union(*(named_units(value) for value in result.values()))
+    name = UNIT_NAME.match(str(result.get("citation", "")))
+    return names | {name[0]} if name else names
+
+
+def check_against_act(
+    reply: str, shown: set[str], find: Callable[[str, str], dict | None] | None = None
+) -> tuple[str, list[dict], list[str]]:
+    """Remove every citation from a reply that the tools did not show or the Act does not hold.
+
+    Input: the agent's reply, the names of the articles, annexes and recitals its tools
+    showed in this conversation (from named_units), and the function that reads a citation's
+    text (lookup on the index if None).
+    Output: the reply without the bad citations, the Act's text for each citation it keeps
+    (in order, each once) and the citations removed, as written.
+    Why: a tool may show a whole article while the agent cites one paragraph of it, so the
+    check asks the Act itself whether that paragraph exists in the version named; a made-up
+    or misnumbered citation never reaches a lawyer.
+    """
+    find = find or lookup
+    cited: list[dict] = []
+    dropped: list[str] = []
+
+    def keep_if_real(match: re.Match) -> str:
+        """Keep a bracketed citation the Act holds; cut it and note it otherwise."""
+        unit = _act_text(match[1].strip(), shown, find)
+        if unit is None:
+            dropped.append(match[1].strip())
+            return ""
+        if unit not in cited:
+            cited.append(unit)
+        return match[0]
+
+    text = TAG.sub(keep_if_real, reply).strip()
+    return text, cited, dropped
+
+
+def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | None]) -> dict | None:
+    """Read the Act's text for one citation, if the tools showed what it sits in.
+
+    Input: the words inside one pair of square brackets, such as "Article 6(2), consolidated",
+    the names the tools showed and the lookup function.
+    Output: the unit as lookup returns it, with the versions cited, or None if the tools did
+    not show its article, annex or recital, or any cited version lacks it.
+    Why: lookup falls back to the enclosing unit for a point it does not store, so the point
+    labels are then checked against that unit's text, as for Part B answers.
+    """
+    tail = VERSION_TAIL.search(cited)
+    name = UNIT_NAME.match(cited)
+    if not tail or not name or name[0] not in shown:
+        return None
+    place = cited[: tail.start()]
+    versions = tail[0].removeprefix(", ").split(", ")
+    units = [find(place, version) for version in versions]
+    if not all(units):
+        return None
+    unit = units[-1] | {"version": ", ".join(versions)}
+    return unit if cited_source(cited, [unit]) is not None else None

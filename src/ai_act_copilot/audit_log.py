@@ -16,6 +16,8 @@ TABLES = {
         question TEXT NOT NULL,
         answer TEXT,
         error TEXT,
+        sources TEXT,
+        removed_citations TEXT,
         tokens TEXT,
         seconds REAL NOT NULL""",
     "agent_tool_calls": """

@@ -1,5 +1,6 @@
 """The compliance agent: a chat model that answers on the EU AI Act through our MCP server's tools."""
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from ai_act_copilot.agent.tool_trace import ToolTrace
 from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 from ai_act_copilot.rag.answer import DECLINE
+from ai_act_copilot.rag.citations import check_against_act, named_units
 
 # Room for a full assessment (classify, obligations, two or three articles) and a retry or
 # two; failed calls count too. When it is reached the model answers from what it has.
@@ -119,12 +121,15 @@ class Conversation:
         """Answer one message of the conversation and write the turn to the audit log.
 
         Input: the user's message.
-        Output: the turn: "time", "session", "model", "question", "answer", "tool_calls"
-        (each with tool, arguments, output, failed and seconds), "tokens" and "seconds". A
-        turn that fails has "error" in place of the answer, and the error is raised again.
+        Output: the turn: "time", "session", "model", "question", "answer" (with only real
+        citations), "sources" (the Act's text for each citation kept), "removed_citations",
+        "tool_calls" (each with tool, arguments, output, failed and seconds), "tokens" and
+        "seconds". A turn that fails has "error" in place of the answer, and the error is
+        raised again.
         Why: one call runs the whole loop (the model picks tools, reads their results and
-        writes the reply). The turn is logged before it is returned, so no answer reaches
-        the user without its record, and a failed turn is logged too.
+        writes the reply); the reply is checked before anyone sees it. The turn is logged
+        before it is returned, so no answer reaches the user without its record, and a
+        failed turn is logged too.
         """
         first_call, start = len(self.trace.calls), perf_counter()
         turn = {
@@ -137,7 +142,13 @@ class Conversation:
             reply = await self.agent.run(
                 question, session=self.session, middleware=[self.trace.record]
             )
-            turn |= {"answer": reply.text.strip(), "tokens": dict(reply.usage_details or {})}
+            answer, sources, removed = check_against_act(reply.text.strip(), self.shown())
+            turn |= {
+                "answer": answer,
+                "sources": sources,
+                "removed_citations": removed,
+                "tokens": dict(reply.usage_details or {}),
+            }
         except Exception as error:
             turn["error"] = f"{type(error).__name__}: {error}"
             raise
@@ -148,3 +159,18 @@ class Conversation:
             }
             log_turn(turn)
         return turn
+
+    def shown(self) -> set[str]:
+        """Name every article, annex and recital the tools have shown in this conversation.
+
+        Input: none; reads the trace's tool calls.
+        Output: names such as {"Article 6", "Annex III"}.
+        Why: a follow-up may rightly cite what an earlier turn's tools returned.
+        """
+        names: set[str] = set()
+        for call in self.trace.calls:
+            try:
+                names |= named_units(json.loads(call["output"]))
+            except ValueError:  # an error message, not a result
+                continue
+        return names
