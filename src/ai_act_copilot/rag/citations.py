@@ -15,6 +15,9 @@ GLUED = re.compile(r"(?:\(\w+\))+")
 LABEL = re.compile(r"\(\w+\)")
 # the article, annex or recital a citation sits in, such as "Article 6" in "Article 6(2)"
 UNIT_NAME = re.compile(r"Article \d+[a-z]?|Annex [IVX]+|Recital \d+")
+# a point written like a paragraph, as in "Article 16(a)", which the index holds as
+# "Article 16, point (a)" because Article 16 has points and no paragraphs
+POINT_AS_PARAGRAPH = re.compile(r"^(Article \d+[a-z]?)(\(\w+\))")
 
 
 def tag(source: dict) -> str:
@@ -158,7 +161,11 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
     Output: the unit as lookup returns it, with the versions cited, or None if the tools did
     not show its article, annex or recital, or any cited version lacks it.
     Why: lookup falls back to the enclosing unit for a point it does not store, so the point
-    labels are then checked against that unit's text, as for Part B answers.
+    labels are then checked against that unit's text, as for Part B answers. An article made
+    of points, such as Article 16, is often cited as "Article 16(a)"; when no paragraph has
+    that label, the citation is read as "Article 16, point (a)", but only a stored point
+    counts then, never the whole article lookup falls back to. A point that lookup returns
+    exactly, such as "Article 5(1), point (c)" for "Article 5(1)(c)", is kept as it is.
     """
     tail = VERSION_TAIL.search(cited)
     name = UNIT_NAME.match(cited)
@@ -166,8 +173,22 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
         return None
     place = cited[: tail.start()]
     versions = tail[0].removeprefix(", ").split(", ")
-    units = [find(place, version) for version in versions]
-    if not all(units):
-        return None
-    unit = units[-1] | {"version": ", ".join(versions)}
-    return unit if cited_source(cited, [unit]) is not None else None
+    for reading in dict.fromkeys([place, POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)]):
+        units = [find(reading, version) for version in versions]
+        if reading != place and not all(", point " in unit["citation"] for unit in units if unit):
+            continue
+        if all(units):
+            unit = units[-1] | {"version": ", ".join(versions)}
+            exact = _short(unit["citation"]) == _short(reading)  # "5(1), point (c)" = "5(1)(c)"
+            return unit if exact or cited_source(reading + tail[0], [unit]) is not None else None
+    return None
+
+
+def _short(citation: str) -> str:
+    """Write a citation's points glued on, as in "Article 5(1)(c)".
+
+    Input: a citation, such as "Article 5(1), point (c)".
+    Output: the same citation without ", point ", such as "Article 5(1)(c)".
+    Why: the index and the model may write the same point in these two ways.
+    """
+    return citation.replace(", point ", "")

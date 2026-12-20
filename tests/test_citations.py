@@ -92,9 +92,18 @@ ACT = {  # (citation, version) -> the unit lookup would return
     ("Article 6(2)", "consolidated"): {"citation": "Article 6(2)", "text": "2. ... Annex III ..."},
     ("Article 6(2)", "original"): {"citation": "Article 6(2)", "text": "2. ... Annex III ..."},
     ("Article 6(1a)", "consolidated"): {"citation": "Article 6(1a)", "text": "1a. ..."},
+    ("Article 6, point (9)", "consolidated"): {"citation": "Article 6", "text": "... (9) ..."},
     ("Annex III, point 4(a)", "consolidated"): {
         "citation": "Annex III, point 4",
         "text": "4. Employment: (a) recruitment; (b) promotion.",
+    },
+    ("Article 5(1)(c)", "consolidated"): {
+        "citation": "Article 5(1), point (c)",
+        "text": "(c) the evaluation or classification of natural persons ...",
+    },
+    ("Article 16, point (a)", "consolidated"): {
+        "citation": "Article 16, point (a)",
+        "text": "(a) ensure that their high-risk AI systems are compliant;",
     },
     ("Annex III, point 4(c)", "consolidated"): {
         "citation": "Annex III, point 4",
@@ -155,3 +164,28 @@ def test_citation_naming_both_versions_needs_both():
     assert text == "[Article 6(2), original, consolidated]"
     assert cited[0]["version"] == "original, consolidated"
     assert dropped == ["Article 6(1a), original, consolidated"]
+
+
+def test_points_written_in_short_form_are_kept_when_the_act_has_them():
+    reply = (
+        "Banned [Article 5(1)(c), consolidated]. Providers must [Article 16(a), consolidated] "
+        "but not [Article 16(m), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 5", "Article 16"}, find)
+
+    assert text == (
+        "Banned [Article 5(1)(c), consolidated]. Providers must [Article 16(a), consolidated] "
+        "but not."
+    )
+    assert [unit["citation"] for unit in cited] == [
+        "Article 5(1), point (c)",
+        "Article 16, point (a)",
+    ]
+    assert dropped == ["Article 16(m), consolidated"]
+
+
+def test_a_missing_paragraph_is_not_saved_by_the_whole_article_it_falls_back_to():
+    _, _, dropped = check_against_act("[Article 6(9), consolidated]", {"Article 6"}, find)
+
+    assert dropped == ["Article 6(9), consolidated"]
