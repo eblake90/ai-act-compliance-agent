@@ -18,6 +18,8 @@ UNIT_NAME = re.compile(r"Article \d+[a-z]?|Annex [IVX]+|Recital \d+")
 # a point written like a paragraph, as in "Article 16(a)", which the index holds as
 # "Article 16, point (a)" because Article 16 has points and no paragraphs
 POINT_AS_PARAGRAPH = re.compile(r"^(Article \d+[a-z]?)(\(\w+\))")
+# "point" with no comma before it, as in "Annex III point 4(a)" for "Annex III, point 4(a)"
+MISSING_COMMA = re.compile(r"(?<!,) (points? )")
 
 
 def tag(source: dict) -> str:
@@ -40,11 +42,12 @@ def cited_source(cited: str, sources: list[dict]) -> int | None:
     Why: a citation is real only if it names a source's citation in versions that source
     has; it may add point labels, written out ("point (f)", "points (a)–(d)") or glued on
     ("Article 5(1)(f)", "point 3(b)"), only if every label it names is in the source's text.
+    A missing comma before "point" is put back first.
     """
     tail = VERSION_TAIL.search(cited)
     if not tail:
         return None
-    place = cited[: tail.start()]
+    place = MISSING_COMMA.sub(r", \1", cited[: tail.start()])
     versions = set(tail[0].removeprefix(", ").split(", "))
     for position, source in enumerate(sources):
         if not versions <= set(source["version"].split(", ")):
@@ -165,13 +168,15 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
     of points, such as Article 16, is often cited as "Article 16(a)"; when no paragraph has
     that label, the citation is read as "Article 16, point (a)", but only a stored point
     counts then, never the whole article lookup falls back to. A point that lookup returns
-    exactly, such as "Article 5(1), point (c)" for "Article 5(1)(c)", is kept as it is.
+    exactly, such as "Article 5(1), point (c)" for "Article 5(1)(c)", is kept as it is. A
+    missing comma before "point" is put back first: it changes how the citation is written,
+    not which provision it names.
     """
     tail = VERSION_TAIL.search(cited)
     name = UNIT_NAME.match(cited)
     if not tail or not name or name[0] not in shown:
         return None
-    place = cited[: tail.start()]
+    place = MISSING_COMMA.sub(r", \1", cited[: tail.start()])
     versions = tail[0].removeprefix(", ").split(", ")
     for reading in dict.fromkeys([place, POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)]):
         units = [find(reading, version) for version in versions]

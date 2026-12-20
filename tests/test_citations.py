@@ -64,6 +64,14 @@ def test_point_labels_glued_to_the_citation_follow_the_same_rule():
     assert cited_source("Annex III, point 3(b)(x), original", [education]) is None
 
 
+def test_a_missing_comma_before_point_still_matches_the_source():
+    sources = [
+        {"citation": "Annex III, point 4", "version": "consolidated", "text": "(a) recruitment"}
+    ]
+
+    assert cited_source("Annex III point 4(a), consolidated", sources) == 0
+
+
 def test_invented_citation_is_removed_and_listed():
     """A citation with no source is cut from the reply; the sources cited come back in order."""
     reply = "Banned [Article 5(1), point (f), consolidated]. Fined [Article 99(3), consolidated]."
@@ -189,3 +197,13 @@ def test_a_missing_paragraph_is_not_saved_by_the_whole_article_it_falls_back_to(
     _, _, dropped = check_against_act("[Article 6(9), consolidated]", {"Article 6"}, find)
 
     assert dropped == ["Article 6(9), consolidated"]
+
+
+def test_a_point_cited_without_the_comma_before_it_is_kept_when_the_act_has_it():
+    reply = "High-risk [Annex III point 4(a), consolidated] but not [Annex III point 4(z), consolidated]."
+
+    text, cited, dropped = check_against_act(reply, {"Annex III"}, find)
+
+    assert text == "High-risk [Annex III point 4(a), consolidated] but not."
+    assert [unit["citation"] for unit in cited] == ["Annex III, point 4"]
+    assert dropped == ["Annex III point 4(z), consolidated"]
