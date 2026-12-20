@@ -1,5 +1,6 @@
 """The search tool: find the units of the AI Act that best match a query."""
 
+import re
 from typing import Annotated, Literal, TypedDict
 
 from pydantic import Field
@@ -45,13 +46,18 @@ def search_ai_act(
     ] = None,
     number: Annotated[
         str | None,
-        Field(max_length=10, description='Search one article or annex only, such as "6" or "III".'),
+        Field(
+            max_length=10,
+            description='Search one article or annex only, such as "6" or "III"; without '
+            "unit_type, a number means an article and a Roman numeral an annex.",
+        ),
     ] = None,
     top_k: Annotated[int, Field(ge=1, le=10, description="How many units to return.")] = 5,
 ) -> Found:
     """Search the EU AI Act by meaning and keywords and return the best matching units.
 
-    Input: a query and optional filters on version, unit type and article or annex number.
+    Input: a query and optional filters on version, unit type and article or annex number
+    (a number without a unit type is read as an article, a Roman numeral as an annex).
     Output: whole units (a paragraph, point, recital or annex point), best first, each with
     its citation, version, amendment status, text, the pieces that matched, score and link.
     Version "original, consolidated" means the unit reads the same in both. Units scoring
@@ -59,6 +65,8 @@ def search_ai_act(
     Why: use it for any question about what the Act says when the article is not known; use
     get_article when it is.
     """
+    if number and not unit_type:  # "3" alone would also match Recital 3
+        unit_type = "annex" if re.fullmatch(r"[IVXivx]+", number) else "article"
     hits = search(query, top_k, version, unit_type, number)
     hits = [hit for hit in hits if hit["score"] >= DECLINE_BELOW]  # weak hits only cost tokens
     if not hits:

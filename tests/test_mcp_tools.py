@@ -97,6 +97,16 @@ def test_a_call_outside_the_schema_is_refused_before_it_searches(searched):
     assert searched == []
 
 
+def test_a_number_without_a_unit_type_searches_an_article_or_an_annex(searched):
+    call("search_ai_act", query="definitions", number="3")
+    call("search_ai_act", query="high-risk areas", number="III")
+
+    assert [(unit_type, number) for *_, unit_type, number in searched] == [
+        ("article", "3"),
+        ("annex", "III"),
+    ]
+
+
 STORED = {  # (label, version) -> what lookup returns
     ("Article 6", "consolidated"): {"citation": "Article 6", "version": "consolidated"},
     ("Annex III", "consolidated"): {"citation": "Annex III", "version": "consolidated"},
