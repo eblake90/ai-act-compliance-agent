@@ -1,8 +1,11 @@
 import asyncio
+import json
+from contextlib import closing
 
 import pytest
 from mcp import Client
 
+from ai_act_copilot.audit_log import connect
 from ai_act_copilot.mcp_server import classify_use_case as classify
 from ai_act_copilot.mcp_server import get_article as article_tool
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
@@ -190,3 +193,16 @@ def test_a_missing_deciding_provision_is_an_error(monkeypatch):
 
     assert result.is_error
     assert "ai-act ingest" in result.content[0].text
+
+
+def test_every_tool_call_is_logged_with_client_inputs_and_output(searched):
+    call("search_ai_act", query="social scoring")
+    call("get_article")
+
+    with closing(connect()) as db:
+        rows = db.execute("SELECT client, tool, arguments, output, failed FROM mcp_calls")
+        search, article = rows.fetchall()
+    assert search[:2] == ("mcp", "search_ai_act")
+    assert json.loads(search[2]) == {"query": "social scoring"}
+    assert "Article 5(1)" in search[3] and search[4] == 0
+    assert article[1] == "get_article" and "Give article_number" in article[3] and article[4] == 1

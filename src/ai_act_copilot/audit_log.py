@@ -1,4 +1,4 @@
-"""The audit log: every chat turn and the tool calls behind it, kept in one SQLite database."""
+"""The audit log: every chat turn and every MCP tool call, kept in one SQLite database."""
 
 import json
 import sqlite3
@@ -27,6 +27,15 @@ TABLES = {
         failed INTEGER NOT NULL,
         seconds REAL NOT NULL,
         PRIMARY KEY (turn_id, position)""",
+    "mcp_calls": """
+        id INTEGER PRIMARY KEY,
+        time TEXT NOT NULL,
+        client TEXT,
+        tool TEXT NOT NULL,
+        arguments TEXT NOT NULL,
+        output TEXT NOT NULL,
+        failed INTEGER NOT NULL,
+        seconds REAL NOT NULL""",
 }
 
 
@@ -67,6 +76,18 @@ def log_turn(turn: dict) -> int:
         for position, call in enumerate(calls, 1):
             _insert(db, "agent_tool_calls", {"turn_id": turn_id, "position": position} | call)
     return turn_id
+
+
+def log_mcp_call(call: dict) -> None:
+    """Write one tool call that the MCP server answered.
+
+    Input: the call: "time", "client", "tool", "arguments", "output", "failed", "seconds".
+    Output: none.
+    Why: any MCP client can use the server, not only our agent, so the server keeps its own
+    record of every call it answers.
+    """
+    with closing(connect()) as db, db:
+        _insert(db, "mcp_calls", call)
 
 
 def _insert(db: sqlite3.Connection, table: str, row: dict) -> int:
