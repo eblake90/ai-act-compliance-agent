@@ -168,6 +168,7 @@ function escapeHtml(text) {
 }
 
 // A small Markdown subset: paragraphs, lists, bold, code, and citation tags as chips.
+// A list stays open across blank lines, so a numbered list keeps counting.
 function inline(text) {
   return escapeHtml(text)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
@@ -180,17 +181,22 @@ function markdown(text) {
   let paragraph = [], list = null;
   const flush = () => {
     if (paragraph.length) html.push("<p>" + paragraph.join("<br>") + "</p>");
-    if (list) html.push(`<${list.tag}>${list.items.join("")}</${list.tag}>`);
+    if (list) {
+      const items = list.items.map((item) => "<li>" + item + "</li>").join("");
+      html.push(`<${list.tag} start="${list.start}">${items}</${list.tag}>`);
+    }
     paragraph = []; list = null;
   };
   for (const line of text.split("\n")) {
     const item = line.match(/^\s*([-*]|\d+\.)\s+(.*)$/);
-    if (!line.trim()) { flush(); continue; }
+    if (!line.trim()) { if (!list) flush(); continue; }
     if (item) {
       const tag = /\d/.test(item[1]) ? "ol" : "ul";
       if (paragraph.length || (list && list.tag !== tag)) flush();
-      list = list || {tag, items: []};
-      list.items.push("<li>" + inline(item[2]) + "</li>");
+      list = list || {tag, items: [], start: parseInt(item[1]) || 1};
+      list.items.push(inline(item[2]));
+    } else if (list && /^\s+\S/.test(line)) {
+      list.items[list.items.length - 1] += "<br>" + inline(line.trim());  // an item's next line
     } else {
       if (list) flush();
       paragraph.push(inline(line.replace(/^#+\s*/, "")));
