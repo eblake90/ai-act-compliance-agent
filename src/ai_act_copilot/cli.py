@@ -1,9 +1,14 @@
 """The ai-act command."""
 
 import argparse
+import asyncio
 import logging
 import textwrap
+from collections.abc import Callable
 
+from agent_framework import SupportsChatGetResponse
+
+from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
 from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.ingestion.index import run_ingestion
 from ai_act_copilot.mcp_server import copilot_server
@@ -16,6 +21,7 @@ log = logging.getLogger(__name__)
 # Shown before any generated text, so the reader knows it comes from an AI system.
 NOTICE = "AI assistant for the EU AI Act. Answers are preliminary and not legal advice."
 PREVIEW_LINES = 4  # lines of cited text shown under each source; the result holds it all
+QUIT = {"exit", "quit"}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -36,11 +42,15 @@ def main(argv: list[str] | None = None) -> None:
     ask_parser.add_argument("--type", choices=UNIT_TYPES, help="search one kind of unit only")
     ask_parser.add_argument("--number", help='search one article or annex only, such as "6"')
     commands.add_parser("serve", help="run the MCP server on stdin and stdout")
+    commands.add_parser("chat", help="talk to the compliance agent")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     for chatty in ("httpx2", "bm25s"):  # a line per web request and per keyword index build
         logging.getLogger(chatty).setLevel(logging.WARNING)
+    # the chat marks a failed tool call itself and the audit log keeps its error; the framework
+    # would also log each one, in the middle of the conversation
+    logging.getLogger("agent_framework").setLevel(logging.CRITICAL)
     try:
         if args.command == "ingest":
             ingest()
@@ -48,6 +58,8 @@ def main(argv: list[str] | None = None) -> None:
             ask(args.question, args.version, args.type, args.number)
         elif args.command == "serve":
             copilot_server.main()
+        elif args.command == "chat":
+            chat()
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
@@ -93,6 +105,85 @@ def ask(question: str, version: str | None, unit_type: str | None, number: str |
     if result["dropped"]:
         print("\nDropped (not among the sources):")
         for citation in result["dropped"]:
+            print(f"[{citation}]")
+
+
+def chat(read: Callable[[str], str] = input) -> None:
+    """Hold a conversation with the compliance agent in the terminal.
+
+    Input: the function that reads the user's next message (input, or a stand-in in tests).
+    Output: none; prints the AI notice once, then for each message the tool calls as they
+    finish, the answer, its sources and any removed citation. "exit", "quit" or Ctrl-D ends
+    the chat. Exits with code 1 and a one-line message if no LLM key is set.
+    Why: the terminal shows the agent at work (which tools it chose, in which order and how
+    long each took) and the Act's own text under every citation.
+    """
+    try:
+        client = chat_client()
+    except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
+        raise SystemExit(f"ai-act chat: {error}") from None
+    print(NOTICE)
+    asyncio.run(_converse(client, read))
+
+
+async def _converse(client: SupportsChatGetResponse, read: Callable[[str], str]) -> None:
+    """Run the chat loop on one agent and one conversation.
+
+    Input: the chat model's client and the function that reads the user's messages.
+    Output: none; prints each turn as chat() describes.
+    Why: a failed turn (the model's service down, a timeout) is shown in one line and the
+    conversation goes on; the audit log keeps its details.
+    """
+    async with open_agent(client) as agent:
+        conversation = Conversation(agent, on_tool_call=show_call)
+        while True:
+            try:
+                question = read("\nYou: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if question.lower() in QUIT:
+                return
+            if not question:
+                continue
+            try:
+                show_turn(await conversation.ask(question))
+            except Exception as error:  # noqa: BLE001 - the audit log keeps the details
+                print(f"\nThat question failed ({type(error).__name__}). Please ask again.")
+
+
+def show_call(call: dict) -> None:
+    """Print one tool call on one line.
+
+    Input: a tool call's record from the trace.
+    Output: none; prints the tool, its inputs and its seconds, such as
+    "  tool search_ai_act(query='chatbot transparency') 0.8 s", with "failed" when it failed.
+    Why: the user sees which tools the agent chose, in which order, while it works.
+    """
+    arguments = ", ".join(f"{name}={value!r}" for name, value in call["arguments"].items())
+    failed = " failed" if call["failed"] else ""
+    print(
+        f"  tool {call['tool']}({textwrap.shorten(arguments, 100)}) {call['seconds']:.1f} s{failed}"
+    )
+
+
+def show_turn(turn: dict) -> None:
+    """Print the agent's answer, its sources and any citation the check removed.
+
+    Input: a turn from Conversation.ask.
+    Output: none; prints the answer, each source's tag with the start of its text, and the
+    removed citations.
+    Why: a reader can check every claim against the Act's own words, and sees what the check
+    took out.
+    """
+    print(f"\nCopilot: {turn['answer']}")
+    if turn["sources"]:
+        print("\nSources:")
+        for source in turn["sources"]:
+            print(tag(source))
+            print(preview(source["text"]))
+    if turn["removed_citations"]:
+        print("\nRemoved (no tool showed it, or the Act does not hold it):")
+        for citation in turn["removed_citations"]:
             print(f"[{citation}]")
 
 

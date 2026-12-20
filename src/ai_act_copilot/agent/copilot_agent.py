@@ -122,17 +122,18 @@ async def open_agent(
 class Conversation:
     """One conversation with the agent: its memory and the trace of its tool calls."""
 
-    def __init__(self, agent: Agent) -> None:
+    def __init__(self, agent: Agent, on_tool_call: Callable[[dict], None] | None = None) -> None:
         """Start a conversation with an empty memory and an empty trace.
 
-        Input: the agent from open_agent().
+        Input: the agent from open_agent(), and a function to call after each tool call
+        (optional).
         Output: none.
         Why: the session holds the questions, the tool results and the replies so far, so a
         follow-up such as "and if we are only the deployer?" is read against them.
         """
         self.agent = agent
         self.session = agent.create_session()
-        self.trace = ToolTrace()
+        self.trace = ToolTrace(on_tool_call)
 
     async def ask(self, question: str) -> dict:
         """Answer one message of the conversation and write the turn to the audit log.

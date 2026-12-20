@@ -9,14 +9,16 @@ from agent_framework import FunctionInvocationContext
 class ToolTrace:
     """The tool calls of one conversation, in the order they ran."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_call: Callable[[dict], None] | None = None) -> None:
         """Start with no calls.
 
-        Input: none.
+        Input: a function to call with each call's record once it finishes (optional).
         Output: none.
-        Why: one trace per conversation, so each turn can pick out its own calls.
+        Why: one trace per conversation, so each turn can pick out its own calls; the chat
+        uses the function to show each call as it happens.
         """
         self.calls: list[dict] = []
+        self.on_call = on_call
 
     async def record(
         self, context: FunctionInvocationContext, call_next: Callable[[], Awaitable[None]]
@@ -39,6 +41,8 @@ class ToolTrace:
         finally:
             call["seconds"] = round(perf_counter() - start, 3)
             self.calls.append(call)
+            if self.on_call:
+                self.on_call(call)
 
 
 def _text(result: object) -> str:
