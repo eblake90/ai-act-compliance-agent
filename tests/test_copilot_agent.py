@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import closing
 
 import pytest
 from agent_framework import BaseChatClient, ChatResponse, Content, FunctionInvocationLayer, Message
@@ -6,6 +7,7 @@ from mcp import Client
 
 from ai_act_copilot.agent import copilot_agent
 from ai_act_copilot.agent.copilot_agent import Conversation, open_agent
+from ai_act_copilot.audit_log import connect
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
 from ai_act_copilot.mcp_server.copilot_server import server
 
@@ -85,9 +87,9 @@ def test_tool_result_reaches_the_model_before_it_answers(searched):
         "Social scoring is prohibited [Article 5(1), consolidated].",
     )
 
-    [reply] = converse(chat, "Is social scoring banned?")
+    [turn] = converse(chat, "Is social scoring banned?")
 
-    assert reply == "Social scoring is prohibited [Article 5(1), consolidated]."
+    assert turn["answer"] == "Social scoring is prohibited [Article 5(1), consolidated]."
     [result] = tool_results(chat.calls[1][0])
     assert "Article 5(1)" in result and "social scoring" in result
 
@@ -132,3 +134,33 @@ def test_missing_key_stops_before_the_server_starts(monkeypatch):
 
     with pytest.raises(RuntimeError, match="LLM_API_KEY"):
         copilot_agent.chat_client()
+
+
+def test_each_tool_call_is_traced_and_logged_with_inputs_output_and_latency(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}),
+        ("get_article", {"article_number": "6", "annex_number": "III"}),
+        "Done.",
+    )
+
+    [turn] = converse(chat, "Is social scoring banned?")
+
+    search, article = turn["tool_calls"]
+    assert search["tool"] == "search_ai_act" and search["arguments"] == {"query": "social scoring"}
+    assert "Article 5(1)" in search["output"] and search["failed"] is False
+    assert article["failed"] is True and "Give article_number" in article["output"]
+    assert all(call["seconds"] >= 0 for call in turn["tool_calls"])
+    with closing(connect()) as db:
+        assert db.execute("SELECT question, answer FROM turns").fetchall() == [
+            ("Is social scoring banned?", "Done.")
+        ]
+        logged = db.execute("SELECT tool, failed FROM agent_tool_calls ORDER BY position")
+        assert logged.fetchall() == [("search_ai_act", 0), ("get_article", 1)]
+
+
+def test_each_turn_keeps_only_its_own_tool_calls(searched):
+    chat = ScriptedChat(("search_ai_act", {"query": "social scoring"}), "Yes.", "No tools needed.")
+
+    first, second = converse(chat, "Is social scoring banned?", "Thanks")
+
+    assert len(first["tool_calls"]) == 1 and second["tool_calls"] == []

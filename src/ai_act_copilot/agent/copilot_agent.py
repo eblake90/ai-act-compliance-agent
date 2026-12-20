@@ -2,11 +2,15 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from time import perf_counter
 
 from agent_framework import Agent, MCPStdioTool, SupportsChatGetResponse
 from agent_framework.openai import OpenAIChatCompletionClient
 from mcp import Client
 
+from ai_act_copilot.agent.tool_trace import ToolTrace
+from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 from ai_act_copilot.rag.answer import DECLINE
 
@@ -97,10 +101,10 @@ async def open_agent(
 
 
 class Conversation:
-    """One conversation with the agent, which remembers what was said and found."""
+    """One conversation with the agent: its memory and the trace of its tool calls."""
 
     def __init__(self, agent: Agent) -> None:
-        """Start a conversation with an empty memory.
+        """Start a conversation with an empty memory and an empty trace.
 
         Input: the agent from open_agent().
         Output: none.
@@ -109,14 +113,38 @@ class Conversation:
         """
         self.agent = agent
         self.session = agent.create_session()
+        self.trace = ToolTrace()
 
-    async def ask(self, question: str) -> str:
-        """Answer one message of the conversation.
+    async def ask(self, question: str) -> dict:
+        """Answer one message of the conversation and write the turn to the audit log.
 
         Input: the user's message.
-        Output: the agent's reply.
-        Why: one call runs the whole loop: the model picks tools, reads their results and
-        writes the reply, all inside this conversation's session.
+        Output: the turn: "time", "session", "model", "question", "answer", "tool_calls"
+        (each with tool, arguments, output, failed and seconds), "tokens" and "seconds". A
+        turn that fails has "error" in place of the answer, and the error is raised again.
+        Why: one call runs the whole loop (the model picks tools, reads their results and
+        writes the reply). The turn is logged before it is returned, so no answer reaches
+        the user without its record, and a failed turn is logged too.
         """
-        reply = await self.agent.run(question, session=self.session)
-        return reply.text.strip()
+        first_call, start = len(self.trace.calls), perf_counter()
+        turn = {
+            "time": datetime.now(UTC).isoformat(timespec="seconds"),
+            "session": self.session.session_id,
+            "model": getattr(self.agent.client, "model", None),
+            "question": question,
+        }
+        try:
+            reply = await self.agent.run(
+                question, session=self.session, middleware=[self.trace.record]
+            )
+            turn |= {"answer": reply.text.strip(), "tokens": dict(reply.usage_details or {})}
+        except Exception as error:
+            turn["error"] = f"{type(error).__name__}: {error}"
+            raise
+        finally:
+            turn |= {
+                "tool_calls": self.trace.calls[first_call:],
+                "seconds": round(perf_counter() - start, 3),
+            }
+            log_turn(turn)
+        return turn
