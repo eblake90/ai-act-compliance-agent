@@ -33,7 +33,7 @@ def get_article(
     article_number: ArticleNumber = None,
     annex_number: AnnexNumber = None,
     version: Annotated[
-        Version, Field(description="The version to read; consolidated is the text in force.")
+        Version, Field(description="The version to read; consolidated is the amended text.")
     ] = "consolidated",
 ) -> Article:
     """Return the full text of one article or one annex of the EU AI Act, by its number.

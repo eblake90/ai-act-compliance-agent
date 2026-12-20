@@ -19,7 +19,7 @@ from ai_act_copilot.mcp_server.search_research_papers import search_research_pap
 
 INSTRUCTIONS = (
     "Tools over Regulation (EU) 2024/1689, the EU Artificial Intelligence Act, in two versions: "
-    '"original" (as published in 2024) and "consolidated" (as amended, the text in force). '
+    '"original" (as published in 2024) and "consolidated" (as amended). '
     "Every result carries the citation and version to quote."
 )
 
