@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Act Copilot</title>
+<style>
+  /* Each colour is light-dark(light value, dark value). color-scheme picks which: "light dark"
+     follows the computer's setting, live; the switch sets it to one of the two. */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#faf9f7, #262624); --side: light-dark(#f1efeb, #1f1e1d);
+    --panel: light-dark(#ffffff, #30302e); --text: light-dark(#23211e, #ece9e4);
+    --muted: light-dark(#77726b, #a39e96); --line: light-dark(#e3e0da, #3d3c39);
+    --user: light-dark(#ebe8e2, #3a3936); --accent: light-dark(#2f5d8a, #8db4dc);
+    --warn: light-dark(#9a5b13, #e0a85c); --bad: light-dark(#a33a2f, #e88b80);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  button, textarea { font: inherit; color: inherit; }
+
+  /* sidebar: new chat and this tab's chats */
+  aside {
+    width: 260px; flex-shrink: 0; background: var(--side); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 14px 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-weight: 600; }
+  .mark {
+    width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--accent); color: var(--panel); font-weight: 700;
+  }
+  .new {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left;
+  }
+  .new:hover, .chat-link:hover { background: var(--user); }
+  .label { color: var(--muted); font-size: 12px; padding: 16px 10px 6px; }
+  #chats { overflow-y: auto; flex: 1; }
+  .chat-link {
+    display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px;
+    background: transparent; cursor: pointer; text-align: left; font-size: 14px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chat-link.active { background: var(--user); }
+  .theme { display: flex; gap: 2px; padding: 3px; margin: 8px; border-radius: 9px; background: var(--user); }
+  .theme button {
+    flex: 1; border: 0; border-radius: 7px; padding: 4px 0; font-size: 13px;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .theme button.on { background: var(--panel); color: var(--text); }
+
+  /* conversation */
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #scroll { flex: 1; overflow-y: auto; }
+  .column { max-width: 760px; margin: 0 auto; padding: 24px 20px 12px; }
+  .empty { text-align: center; margin-top: 18vh; }
+  .empty .mark { margin: 0 auto; width: 40px; height: 40px; font-size: 20px; }
+  .empty h1 { font-weight: 500; font-size: 30px; margin: 14px 0 26px; }
+  .ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .idea {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+    padding: 8px 12px; cursor: pointer; font-size: 14px;
+  }
+  .idea:hover { border-color: var(--muted); }
+  .user { display: flex; justify-content: flex-end; margin: 22px 0; }
+  .user div {
+    background: var(--user); padding: 10px 16px; border-radius: 18px; max-width: 80%;
+    white-space: pre-wrap;
+  }
+  .bot { display: flex; gap: 14px; margin: 22px 0; }
+  .bot .mark { margin-top: 2px; flex-shrink: 0; }
+  .body { min-width: 0; flex: 1; }
+  .body p { margin: 0 0 12px; }
+  .body ul, .body ol { margin: 0 0 12px; padding-left: 22px; }
+  .cite {
+    display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin: 0 2px;
+    border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--accent);
+    white-space: nowrap;
+  }
+  details.steps, details.sources {
+    border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; background: var(--panel);
+  }
+  details summary { cursor: pointer; padding: 7px 12px; color: var(--muted); font-size: 14px; }
+  .step { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 12px; }
+  .step:last-child { padding-bottom: 9px; }
+  .step.failed { color: var(--bad); }
+  .source { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+  .source a { color: var(--accent); font-size: 13px; }
+  .source .text { color: var(--muted); white-space: pre-wrap; }
+  .removed { color: var(--warn); font-size: 14px; margin: 0 0 12px; }
+  .working { color: var(--muted); font-size: 14px; }
+  .working::after { content: " ..."; animation: dots 1.2s infinite; }
+  @keyframes dots { 50% { opacity: .3; } }
+
+  /* composer */
+  .composer { max-width: 760px; width: 100%; margin: 0 auto; padding: 0 20px 10px; }
+  .box {
+    display: flex; align-items: flex-end; gap: 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 20px; padding: 10px 10px 10px 16px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .05);
+  }
+  textarea {
+    flex: 1; border: 0; outline: 0; resize: none; background: transparent;
+    max-height: 200px; padding: 6px 0;
+  }
+  #send {
+    width: 34px; height: 34px; border-radius: 10px; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--panel); font-size: 18px;
+  }
+  #send:disabled { opacity: .35; cursor: default; }
+  .notice { text-align: center; color: var(--muted); font-size: 12px; padding-top: 8px; }
+  @media (max-width: 760px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="mark">§</span>AI Act Copilot</div>
+  <button class="new" id="new">＋ New chat</button>
+  <div class="label">Chats</div>
+  <div id="chats"></div>
+  <div class="theme" id="theme" title="Appearance">
+    <button data-choice="system">System</button>
+    <button data-choice="light">Light</button>
+    <button data-choice="dark">Dark</button>
+  </div>
+</aside>
+<main>
+  <div id="scroll"><div class="column" id="log"></div></div>
+  <div class="composer">
+    <div class="box">
+      <textarea id="input" rows="1" placeholder="Ask about the EU AI Act"></textarea>
+      <button id="send" title="Send" disabled>↑</button>
+    </div>
+    <div class="notice">{{NOTICE}}</div>
+  </div>
+</main>
+<script>
+// Chats live in this tab only; the server keeps each chat's conversation by its id.
+const IDEAS = [
+  "Is emotion recognition at work allowed?",
+  "Classify an AI system that ranks job applicants",
+  "What must a deployer of a high-risk AI system do?",
+  "When do the rules for general-purpose AI models apply?",
+];
+const chats = [];
+let current = null;
+let busy = false;
+const log = document.getElementById("log");
+const input = document.getElementById("input");
+const send = document.getElementById("send");
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+}
+
+// A small Markdown subset: paragraphs, lists, bold, code, and citation tags as chips.
+function inline(text) {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\[\]]+?, (?:original|consolidated)[^\[\]]*)\]/g, '<span class="cite">$1</span>');
+}
+
+function markdown(text) {
+  const html = [];
+  let paragraph = [], list = null;
+  const flush = () => {
+    if (paragraph.length) html.push("<p>" + paragraph.join("<br>") + "</p>");
+    if (list) html.push(`<${list.tag}>${list.items.join("")}</${list.tag}>`);
+    paragraph = []; list = null;
+  };
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*([-*]|\d+\.)\s+(.*)$/);
+    if (!line.trim()) { flush(); continue; }
+    if (item) {
+      const tag = /\d/.test(item[1]) ? "ol" : "ul";
+      if (paragraph.length || (list && list.tag !== tag)) flush();
+      list = list || {tag, items: []};
+      list.items.push("<li>" + inline(item[2]) + "</li>");
+    } else {
+      if (list) flush();
+      paragraph.push(inline(line.replace(/^#+\s*/, "")));
+    }
+  }
+  flush();
+  return html.join("");
+}
+
+function scrollDown() {
+  const scroll = document.getElementById("scroll");
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function showEmpty() {
+  log.replaceChildren();
+  const empty = element("div", "empty");
+  empty.append(element("span", "mark", "§"), element("h1", "", "What would you like to know about the EU AI Act?"));
+  const ideas = element("div", "ideas");
+  for (const idea of IDEAS) {
+    const button = element("button", "idea", idea);
+    button.onclick = () => ask(idea);
+    ideas.append(button);
+  }
+  empty.append(ideas);
+  log.append(empty);
+}
+
+function showUser(text) {
+  const row = element("div", "user");
+  row.append(element("div", "", text));
+  log.append(row);
+}
+
+function botRow() {
+  const row = element("div", "bot");
+  const body = element("div", "body");
+  row.append(element("span", "mark", "§"), body);
+  log.append(row);
+  return body;
+}
+
+function stepLine(call) {
+  const args = Object.entries(call.arguments).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+  const line = element("div", "step" + (call.failed ? " failed" : ""),
+    `${call.tool}(${args})  ${call.seconds.toFixed(1)} s${call.failed ? "  failed" : ""}`);
+  line.title = call.output.slice(0, 2000);
+  return line;
+}
+
+function showTurn(body, calls, turn) {
+  body.replaceChildren();
+  if (calls.length) {
+    const steps = element("details", "steps");
+    steps.append(element("summary", "", `Used ${calls.length} tool${calls.length > 1 ? "s" : ""}`));
+    calls.forEach((call) => steps.append(stepLine(call)));
+    body.append(steps);
+  }
+  const answer = element("div");
+  answer.innerHTML = markdown(turn.answer);
+  body.append(answer);
+  if (turn.sources.length) {
+    const sources = element("details", "sources");
+    sources.append(element("summary", "", `Sources (${turn.sources.length})`));
+    for (const source of turn.sources) {
+      const card = element("div", "source");
+      card.append(element("strong", "", `${source.citation}, ${source.version}`));
+      if (source.title) card.append(element("span", "", ` · ${source.title}`));
+      const text = source.text.length > 400 ? source.text.slice(0, 400) + " …" : source.text;
+      card.append(element("div", "text", text));
+      if (source.source_url) {
+        const link = element("a", "", "Open on EUR-Lex");
+        link.href = source.source_url; link.target = "_blank"; link.rel = "noopener";
+        card.append(link);
+      }
+      sources.append(card);
+    }
+    body.append(sources);
+  }
+  if (turn.removed_citations.length) {
+    body.append(element("div", "removed",
+      "Removed (no tool showed it, or the Act does not hold it): " + turn.removed_citations.map((c) => `[${c}]`).join(" ")));
+  }
+}
+
+function render() {
+  if (!current || !current.items.length) return showEmpty();
+  log.replaceChildren();
+  for (const item of current.items) {
+    if (item.user) showUser(item.user);
+    else showTurn(botRow(), item.calls, item.turn);
+  }
+  scrollDown();
+}
+
+function renderChats() {
+  const list = document.getElementById("chats");
+  list.replaceChildren();
+  for (const chat of chats) {
+    const link = element("button", "chat-link" + (chat === current ? " active" : ""), chat.title);
+    link.onclick = () => { if (!busy) { current = chat; renderChats(); render(); } };
+    list.append(link);
+  }
+}
+
+async function ask(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  if (!current) {
+    current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: []};
+    chats.unshift(current);
+    renderChats();
+  }
+  if (!current.items.length) log.replaceChildren();
+  busy = true; send.disabled = true; input.value = ""; input.style.height = "auto";
+  current.items.push({user: text});
+  showUser(text);
+  const body = botRow();
+  const calls = [];
+  const working = element("div", "working", "Reading the Act");
+  const live = element("div");
+  body.append(live, working);
+  scrollDown();
+  try {
+    const response = await fetch("/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({chat: current.id, message: text}),
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let cut;
+      while ((cut = buffer.indexOf("\n")) >= 0) {
+        const event = JSON.parse(buffer.slice(0, cut));
+        buffer = buffer.slice(cut + 1);
+        if (event.tool) { calls.push(event.tool); live.append(stepLine(event.tool)); scrollDown(); }
+        if (event.turn) { current.items.push({calls, turn: event.turn}); showTurn(body, calls, event.turn); }
+        if (event.error) { body.replaceChildren(element("p", "removed", event.error + " Please ask again.")); }
+      }
+    }
+  } catch (error) {
+    body.replaceChildren(element("p", "removed", "The copilot could not be reached. Is ai-act web still running?"));
+  }
+  busy = false; send.disabled = !input.value.trim();
+  scrollDown();
+}
+
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = input.scrollHeight + "px";
+  send.disabled = busy || !input.value.trim();
+});
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); ask(input.value); }
+});
+send.onclick = () => ask(input.value);
+document.getElementById("new").onclick = () => {
+  if (busy) return;
+  current = null; renderChats(); showEmpty(); input.focus();
+};
+// Appearance: "system" follows the computer's light or dark setting, live (CSS
+// color-scheme); the choice is kept in this browser.
+function setTheme(choice) {
+  if (choice === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = choice;
+  localStorage.setItem("theme", choice);
+  for (const button of document.querySelectorAll("#theme button")) {
+    button.classList.toggle("on", button.dataset.choice === choice);
+  }
+}
+for (const button of document.querySelectorAll("#theme button")) {
+  button.onclick = () => setTheme(button.dataset.choice);
+}
+setTheme(localStorage.getItem("theme") || "system");
+showEmpty();
+input.focus();
+</script>
+</body>
+</html>

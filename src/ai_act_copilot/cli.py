@@ -6,11 +6,13 @@ import logging
 import textwrap
 from collections.abc import Callable
 
+import uvicorn
 from agent_framework import SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
-from ai_act_copilot.config import VERSIONS
+from ai_act_copilot.config import NOTICE, VERSIONS
 from ai_act_copilot.ingestion.index import run_ingestion
+from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
 from ai_act_copilot.rag.answer import answer
 from ai_act_copilot.rag.citations import tag
@@ -18,10 +20,9 @@ from ai_act_copilot.rag.search import UNIT_TYPES
 
 log = logging.getLogger(__name__)
 
-# Shown before any generated text, so the reader knows it comes from an AI system.
-NOTICE = "AI assistant for the EU AI Act. Answers are preliminary and not legal advice."
 PREVIEW_LINES = 4  # lines of cited text shown under each source; the result holds it all
 QUIT = {"exit", "quit"}
+WEB_PORT = 8000
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> None:
     ask_parser.add_argument("--number", help='search one article or annex only, such as "6"')
     commands.add_parser("serve", help="run the MCP server on stdin and stdout")
     commands.add_parser("chat", help="talk to the compliance agent")
+    commands.add_parser("web", help="talk to the compliance agent in the browser")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -60,6 +62,8 @@ def main(argv: list[str] | None = None) -> None:
             copilot_server.main()
         elif args.command == "chat":
             chat()
+        elif args.command == "web":
+            web()
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
@@ -185,6 +189,23 @@ def show_turn(turn: dict) -> None:
         print("\nRemoved (no tool showed it, or the Act does not hold it):")
         for citation in turn["removed_citations"]:
             print(f"[{citation}]")
+
+
+def web() -> None:
+    """Serve the web chat on this computer until stopped with Ctrl-C.
+
+    Input: none.
+    Output: none; the chat is at http://127.0.0.1:8000. Exits with code 1 and a one-line
+    message if no LLM key is set.
+    Why: a chat page that looks like the chat apps people already use needs no training;
+    it listens on this computer only, because it has no login.
+    """
+    try:
+        client = chat_client()
+    except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
+        raise SystemExit(f"ai-act web: {error}") from None
+    print(f"Open http://127.0.0.1:{WEB_PORT} in your browser. Stop with Ctrl-C.")
+    uvicorn.run(make_app(client), host="127.0.0.1", port=WEB_PORT, log_level="warning")
 
 
 def preview(text: str, lines: int = PREVIEW_LINES) -> str:
