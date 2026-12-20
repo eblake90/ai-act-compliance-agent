@@ -53,6 +53,7 @@ UNITS = [  # out of the Act's order on purpose: the lookup must put them back
             f"Annex VIII, Section {section}, point {point}",
             f"{section}{point}.",
             section=section,
+            section_title="Other laws" if section == "B" else "",
             point=point,
         )
         for section, point in [("B", "1"), ("A", "10"), ("A", "2")]
@@ -103,7 +104,14 @@ def test_whole_annex_reads_its_sections_and_points_in_the_acts_order(stored):
     """A whole annex reads its intro, then Section A points 2 and 10, then Section B."""
     whole = lookup("Annex VIII", collection=stored)
     assert whole["citation"] == "Annex VIII"
-    assert whole["text"].splitlines() == ["Intro.", "A2.", "A10.", "B1."]
+    assert whole["text"].splitlines() == [
+        "Intro.",
+        "Section A",
+        "A2.",
+        "A10.",
+        "Section B. Other laws",
+        "B1.",
+    ]
     assert lookup("Annex VIII", version="original", collection=stored) is None
 
 

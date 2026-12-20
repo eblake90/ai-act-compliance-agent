@@ -117,12 +117,33 @@ def _whole(
     Input: the label ("Article 50", "Annex III"), its unit type and number, the version and
     the collection.
     Output: the article or annex as lookup returns it, or None if the version does not have it.
+    An annex with more than one section gets a heading line where each section starts.
     Why: a question may cite a whole article or annex, and its paragraphs or points are
     stored one by one.
     """
     chunks = _stored(collection, version, unit_type=unit_type, number=number)
-    texts = [join_pieces(pieces) for pieces in _by_unit(chunks).values()]
+    units = list(_by_unit(chunks).values())
+    sections = {pieces[0]["metadata"]["section"] for pieces in units} - {""}
+    texts, section = [], ""
+    for pieces in units:
+        metadata = pieces[0]["metadata"]
+        if len(sections) > 1 and metadata["section"] not in ("", section):
+            section = metadata["section"]
+            texts.append(_section_heading(section, metadata["section_title"]))
+        texts.append(join_pieces(pieces))
     return _result(label, version, texts, chunks) if chunks else None
+
+
+def _section_heading(section: str, title: str) -> str:
+    """Write the heading line that opens one section of an annex.
+
+    Input: the section's letter or number and its title (may be empty).
+    Output: a line such as "Section B. List of other Union harmonisation legislation".
+    Why: in a whole annex read at once, which section a point sits in can change what it
+    means (Annex I's Section B laws are treated differently from Section A's), and the
+    points' own text does not say it.
+    """
+    return f"Section {section}. {title}" if title else f"Section {section}"
 
 
 def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
