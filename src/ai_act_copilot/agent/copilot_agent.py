@@ -1,12 +1,18 @@
 """The compliance agent: a chat model that answers on the EU AI Act through our MCP server's tools."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from time import perf_counter
 
-from agent_framework import Agent, MCPStdioTool, SupportsChatGetResponse
+from agent_framework import (
+    Agent,
+    FunctionInvocationContext,
+    MCPStdioTool,
+    SupportsChatGetResponse,
+    add_usage_details,
+)
 from agent_framework.openai import OpenAIChatCompletionClient
 from mcp import Client
 
@@ -17,8 +23,17 @@ from ai_act_copilot.rag.answer import DECLINE
 from ai_act_copilot.rag.citations import check_against_act, named_units
 
 # Room for a full assessment (classify, obligations, two or three articles) and a retry or
-# two; failed calls count too. When it is reached the model answers from what it has.
+# two; failed calls count too. The framework checks it after each round of calls, so one
+# round that asks for many can pass it; the tools are then switched off.
 MAX_TOOL_CALLS = 10
+# How the framework's reply starts when its tools were switched off (the call limit, or three
+# failed calls in a row) and the model still asked for a tool instead of answering.
+LIMIT_REACHED = "Function invocation limit reached"
+ANSWER_NOW = (
+    "You have used all your tool calls for this question. Answer it now from the tool results "
+    "above, following your instructions, and say what you could not check."
+)
+NO_MORE_TOOLS = "Not run: no tool calls are left for this question. Answer from the results above."
 INSTRUCTIONS = f"""\
 You help lawyers and product teams with the EU Artificial Intelligence Act, Regulation (EU) \
 2024/1689. You know the Act only through your tools. They read its text in two versions: \
@@ -36,8 +51,10 @@ Article 50(1)-(4). Use square brackets for nothing else.
 4. Answer from the consolidated version unless the user asks about the original, and say when \
 a provision was inserted or amended.
 5. Choose tools by their descriptions and call several when one is not enough. When the user \
-describes an AI system: classify it, then list the obligations for their role, then read the \
-provisions that matter. When the user names an article or annex, read it with the exact lookup.
+describes an AI system: classify it, then list the obligations for their role, then read in \
+full only the few provisions the answer turns on; the obligations list already names the rest. \
+You have at most {MAX_TOOL_CALLS} tool calls per question. When the user names an article or \
+annex, read it with the exact lookup.
 6. Search in the Act's own terms. If a search finds nothing, try once more in the words the \
 Act would use, then decline.
 7. Remember the user's use case, role and sector. When a follow-up changes one of them, call \
@@ -127,7 +144,9 @@ class Conversation:
         "seconds". A turn that fails has "error" in place of the answer, and the error is
         raised again.
         Why: one call runs the whole loop (the model picks tools, reads their results and
-        writes the reply); the reply is checked before anyone sees it. The turn is logged
+        writes the reply); the reply is checked before anyone sees it. If the model used up
+        its tool calls without answering, it is asked once more to answer from what it has,
+        with its tools off; if it still gives no answer, the turn fails. The turn is logged
         before it is returned, so no answer reaches the user without its record, and a
         failed turn is logged too.
         """
@@ -142,12 +161,23 @@ class Conversation:
             reply = await self.agent.run(
                 question, session=self.session, middleware=[self.trace.record]
             )
+            tokens = reply.usage_details
+            if reply.text.startswith(LIMIT_REACHED):
+                reply = await self.agent.run(
+                    ANSWER_NOW,
+                    session=self.session,
+                    options={"tool_choice": "none"},
+                    middleware=[self.trace.record, _refuse],
+                )
+                tokens = add_usage_details(tokens, reply.usage_details)
+            if reply.text.startswith(LIMIT_REACHED):
+                raise RuntimeError("no answer within the tool-call limit")
             answer, sources, removed = check_against_act(reply.text.strip(), self.shown())
             turn |= {
                 "answer": answer,
                 "sources": sources,
                 "removed_citations": removed,
-                "tokens": dict(reply.usage_details or {}),
+                "tokens": dict(tokens or {}),
             }
         except Exception as error:
             turn["error"] = f"{type(error).__name__}: {error}"
@@ -174,3 +204,16 @@ class Conversation:
             except ValueError:  # an error message, not a result
                 continue
         return names
+
+
+async def _refuse(
+    context: FunctionInvocationContext, call_next: Callable[[], Awaitable[None]]
+) -> None:
+    """Answer a tool call with a note instead of running it.
+
+    Input: the call the chat model asked for, and the function that would carry it out.
+    Output: none; the call's result is the NO_MORE_TOOLS note.
+    Why: once the tool calls are used up the model must answer from what it has, and some
+    providers ignore the request to call no tools.
+    """
+    context.result = NO_MORE_TOOLS

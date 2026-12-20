@@ -203,3 +203,29 @@ def test_follow_up_may_cite_what_an_earlier_turn_showed(searched):
 
     assert second["removed_citations"] == [] and second["tool_calls"] == []
     assert second["answer"] == "As said, [Article 5(1), consolidated]."
+
+
+def test_model_that_runs_out_of_tool_calls_is_asked_to_answer_from_what_it_has(searched):
+    calls = [("search_ai_act", {"query": f"social scoring {n}"}) for n in range(11)]
+    chat = ScriptedChat(*calls, "Banned [Article 5(1), consolidated].")
+
+    [turn] = converse(chat, "Is social scoring banned?")
+
+    assert turn["answer"] == "Banned [Article 5(1), consolidated]."
+    assert len(turn["tool_calls"]) == 10
+    assert "used all your tool calls" in chat.calls[-1][0][-1].text
+
+
+def test_tools_stay_off_while_it_answers_and_the_turn_fails_without_an_answer(searched):
+    calls = [("search_ai_act", {"query": f"social scoring {n}"}) for n in range(22)]
+    chat = ScriptedChat(*calls)
+
+    no_answer = pytest.RaisesExc(RuntimeError, match="no answer within the tool-call limit")
+    with pytest.RaisesGroup(no_answer, flatten_subgroups=True):  # the MCP client wraps it
+        converse(chat, "Is social scoring banned?")
+
+    with closing(connect()) as db:
+        [(answer, error)] = db.execute("SELECT answer, error FROM turns").fetchall()
+        outputs = [row[0] for row in db.execute("SELECT output FROM agent_tool_calls")]
+    assert answer is None and "tool-call limit" in error
+    assert len(outputs) == 20 and all(output.startswith("Not run") for output in outputs[10:])
