@@ -25,7 +25,7 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
     instead of starting `ai-act serve` (for tests).
     Output: a Starlette app with the page at "/" and the chat at "/chat".
     Why: one agent, so one MCP server, serves every chat; each chat keeps its own
-    conversation, so follow-ups work per browser chat.
+    conversation, so follow-ups work per browser chat, and chats answer side by side.
     """
 
     @asynccontextmanager
@@ -33,8 +33,7 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
         """Start the agent with the app and stop it, with its MCP server, on shutdown."""
         async with open_agent(chat or chat_client(), server) as agent:
             app.state.agent = agent
-            app.state.conversations = {}
-            app.state.one_at_a_time = asyncio.Lock()  # one MCP connection, one turn at a time
+            app.state.conversations = {}  # chat id -> (Conversation, its lock)
             yield
 
     return Starlette(
@@ -65,13 +64,13 @@ async def reply(request: Request) -> StreamingResponse:
     body = await request.json()
     state = request.app.state
     if body["chat"] not in state.conversations:
-        state.conversations[body["chat"]] = Conversation(state.agent)
-    talk = state.conversations[body["chat"]]
+        state.conversations[body["chat"]] = (Conversation(state.agent), asyncio.Lock())
+    talk, one_at_a_time = state.conversations[body["chat"]]
     events: asyncio.Queue = asyncio.Queue()
 
     async def answer() -> None:
         """Run the turn and put its events on the queue, ending with None."""
-        async with state.one_at_a_time:
+        async with one_at_a_time:  # other chats run alongside; this chat waits its turn
             talk.trace.on_call = lambda call: events.put_nowait({"tool": call})
             try:
                 events.put_nowait({"turn": await talk.ask(body["message"])})

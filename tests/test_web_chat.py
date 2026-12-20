@@ -1,5 +1,7 @@
+import asyncio
 import contextlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from starlette.testclient import TestClient
@@ -19,6 +21,7 @@ TURN = {
 def app(monkeypatch):
     """Stand in for the agent and its conversations; record each message per conversation."""
     started = []
+    other_chat_started = asyncio.Event()
 
     @contextlib.asynccontextmanager
     async def fake_open_agent(chat, server):
@@ -33,6 +36,10 @@ def app(monkeypatch):
         async def ask(self, message):
             if message == "break":
                 raise TimeoutError("model did not answer")
+            if message == "wait for the other chat":
+                await asyncio.wait_for(other_chat_started.wait(), 2)
+            if message == "other chat":
+                other_chat_started.set()
             self.messages.append(message)
             self.trace.on_call(CALL)
             return TURN
@@ -81,3 +88,16 @@ def test_failed_turn_sends_a_short_error_and_the_chat_goes_on(app):
 
     assert events(failed) == [{"error": "That question failed (TimeoutError)."}]
     assert events(after)[-1] == {"turn": TURN}
+
+
+def test_two_chats_answer_at_the_same_time(app):
+    client, _ = app
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(
+            client.post, "/chat", json={"chat": "a", "message": "wait for the other chat"}
+        )
+        second = pool.submit(client.post, "/chat", json={"chat": "b", "message": "other chat"})
+
+    assert events(first.result())[-1] == {"turn": TURN}
+    assert events(second.result())[-1] == {"turn": TURN}

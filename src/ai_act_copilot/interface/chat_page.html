@@ -48,6 +48,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .chat-link.active { background: var(--user); }
+  .chat-link.answering::before { content: "● "; color: var(--muted); animation: dots 1.2s infinite; }
   .theme { display: flex; gap: 2px; padding: 3px; margin: 8px; border-radius: 9px; background: var(--user); }
   .theme button {
     flex: 1; border: 0; border-radius: 7px; padding: 4px 0; font-size: 13px;
@@ -142,6 +143,7 @@
 </main>
 <script>
 // Chats live in this tab only; the server keeps each chat's conversation by its id.
+// Each chat answers on its own: while one works, the others can be read and asked.
 const IDEAS = [
   "Is emotion recognition at work allowed?",
   "Classify an AI system that ranks job applicants",
@@ -150,7 +152,6 @@ const IDEAS = [
 ];
 const chats = [];
 let current = null;
-let busy = false;
 const log = document.getElementById("log");
 const input = document.getElementById("input");
 const send = document.getElementById("send");
@@ -275,12 +276,24 @@ function showTurn(body, calls, turn) {
   }
 }
 
+function updateSend() {
+  send.disabled = Boolean(current && current.pending) || !input.value.trim();
+}
+
 function render() {
+  updateSend();
   if (!current || !current.items.length) return showEmpty();
   log.replaceChildren();
   for (const item of current.items) {
     if (item.user) showUser(item.user);
+    else if (item.error) botRow().append(element("p", "removed", item.error));
     else showTurn(botRow(), item.calls, item.turn);
+  }
+  if (current.pending) {
+    const body = botRow();
+    const live = element("div");
+    current.pending.calls.forEach((call) => live.append(stepLine(call)));
+    body.append(live, element("div", "working", "Reading the Act"));
   }
   scrollDown();
 }
@@ -289,34 +302,30 @@ function renderChats() {
   const list = document.getElementById("chats");
   list.replaceChildren();
   for (const chat of chats) {
-    const link = element("button", "chat-link" + (chat === current ? " active" : ""), chat.title);
-    link.onclick = () => { if (!busy) { current = chat; renderChats(); render(); } };
+    const state = (chat === current ? " active" : "") + (chat.pending ? " answering" : "");
+    const link = element("button", "chat-link" + state, chat.title);
+    link.onclick = () => { current = chat; renderChats(); render(); input.focus(); };
     list.append(link);
   }
 }
 
 async function ask(text) {
   text = text.trim();
-  if (!text || busy) return;
+  if (!text || (current && current.pending)) return;
   if (!current) {
-    current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: []};
+    current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: [], pending: null};
     chats.unshift(current);
-    renderChats();
   }
-  if (!current.items.length) log.replaceChildren();
-  busy = true; send.disabled = true; input.value = ""; input.style.height = "auto";
-  current.items.push({user: text});
-  showUser(text);
-  const body = botRow();
-  const calls = [];
-  const working = element("div", "working", "Reading the Act");
-  const live = element("div");
-  body.append(live, working);
-  scrollDown();
+  const chat = current;  // the answer belongs to this chat, even if the user switches away
+  input.value = ""; input.style.height = "auto";
+  chat.items.push({user: text});
+  chat.pending = {calls: []};
+  const show = () => { renderChats(); if (chat === current) render(); };
+  show();
   try {
     const response = await fetch("/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({chat: current.id, message: text}),
+      body: JSON.stringify({chat: chat.id, message: text}),
     });
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -329,30 +338,30 @@ async function ask(text) {
       while ((cut = buffer.indexOf("\n")) >= 0) {
         const event = JSON.parse(buffer.slice(0, cut));
         buffer = buffer.slice(cut + 1);
-        if (event.tool) { calls.push(event.tool); live.append(stepLine(event.tool)); scrollDown(); }
-        if (event.turn) { current.items.push({calls, turn: event.turn}); showTurn(body, calls, event.turn); }
-        if (event.error) { body.replaceChildren(element("p", "removed", event.error + " Please ask again.")); }
+        if (event.tool) chat.pending.calls.push(event.tool);
+        if (event.turn) { chat.items.push({calls: chat.pending.calls, turn: event.turn}); chat.pending = null; }
+        if (event.error) { chat.items.push({error: event.error + " Please ask again."}); chat.pending = null; }
+        show();
       }
     }
   } catch (error) {
-    body.replaceChildren(element("p", "removed", "The copilot could not be reached. Is ai-act web still running?"));
+    chat.items.push({error: "The copilot could not be reached. Is ai-act web still running?"});
   }
-  busy = false; send.disabled = !input.value.trim();
-  scrollDown();
+  chat.pending = null;
+  show();
 }
 
 input.addEventListener("input", () => {
   input.style.height = "auto";
   input.style.height = input.scrollHeight + "px";
-  send.disabled = busy || !input.value.trim();
+  updateSend();
 });
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); ask(input.value); }
 });
 send.onclick = () => ask(input.value);
 document.getElementById("new").onclick = () => {
-  if (busy) return;
-  current = null; renderChats(); showEmpty(); input.focus();
+  current = null; renderChats(); render(); input.focus();
 };
 // Appearance: "system" follows the computer's light or dark setting, live (CSS
 // color-scheme); the choice is kept in this browser.
