@@ -8,6 +8,7 @@ from time import perf_counter
 
 from agent_framework import (
     Agent,
+    AgentResponse,
     FunctionInvocationContext,
     MCPStdioTool,
     SupportsChatGetResponse,
@@ -163,7 +164,7 @@ class Conversation:
                 question, session=self.session, middleware=[self.trace.record]
             )
             tokens = reply.usage_details
-            if reply.text.startswith(LIMIT_REACHED):
+            if _final_text(reply).startswith(LIMIT_REACHED):
                 reply = await self.agent.run(
                     ANSWER_NOW,
                     session=self.session,
@@ -171,9 +172,9 @@ class Conversation:
                     middleware=[self.trace.record, _refuse],
                 )
                 tokens = add_usage_details(tokens, reply.usage_details)
-            if reply.text.startswith(LIMIT_REACHED):
+            if _final_text(reply).startswith(LIMIT_REACHED):
                 raise RuntimeError("no answer within the tool-call limit")
-            answer, sources, removed = check_against_act(reply.text.strip(), self.shown())
+            answer, sources, removed = check_against_act(_final_text(reply), self.shown())
             turn |= {
                 "answer": answer,
                 "sources": sources,
@@ -205,6 +206,18 @@ class Conversation:
             except ValueError:  # an error message, not a result
                 continue
         return names
+
+
+def _final_text(reply: AgentResponse) -> str:
+    """Read the chat model's last message in a run, which is its answer.
+
+    Input: the response of one agent run.
+    Output: the text of its last assistant message, stripped ("" if there is none).
+    Why: the response's own text joins every message in the run, so a note the model wrote
+    beside a tool call, such as "Let me check Article 25 in full", would open the answer.
+    """
+    said = [message for message in reply.messages if message.role == "assistant"]
+    return said[-1].text.strip() if said else ""
 
 
 async def _refuse(

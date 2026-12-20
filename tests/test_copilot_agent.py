@@ -29,15 +29,16 @@ class ScriptedChat(FunctionInvocationLayer, BaseChatClient):
 
     def __init__(self, *replies):
         super().__init__()
-        self.replies = list(replies)  # a (tool, arguments) pair asks for a tool call
+        self.replies = list(replies)  # a (tool, arguments[, note]) tuple asks for a tool call
         self.calls = []  # per model call: the messages and the names of the tools offered
 
     async def _reply(self, messages, options):
         self.calls.append((list(messages), [tool.name for tool in options.get("tools") or []]))
         reply = self.replies.pop(0)
-        if isinstance(reply, tuple):
-            tool, arguments = reply
-            reply = Content.from_function_call(f"call-{len(self.calls)}", tool, arguments=arguments)
+        if isinstance(reply, tuple):  # a tool call, with any note the model writes beside it
+            tool, arguments, *note = reply
+            call = Content.from_function_call(f"call-{len(self.calls)}", tool, arguments=arguments)
+            return ChatResponse(messages=Message("assistant", [*note, call]))
         return ChatResponse(messages=Message("assistant", [reply]))
 
     def _inner_get_response(self, *, messages, stream, options, **kwargs):
@@ -102,6 +103,17 @@ def test_tool_result_reaches_the_model_before_it_answers(searched):
     assert turn["answer"] == "Social scoring is prohibited [Article 5(1), consolidated]."
     [result] = tool_results(chat.calls[1][0])
     assert "Article 5(1)" in result and "social scoring" in result
+
+
+def test_notes_written_beside_tool_calls_stay_out_of_the_answer(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}, "Let me search for that."),
+        "Social scoring is prohibited [Article 5(1), consolidated].",
+    )
+
+    [turn] = converse(chat, "Is social scoring banned?")
+
+    assert turn["answer"] == "Social scoring is prohibited [Article 5(1), consolidated]."
 
 
 def test_tool_error_text_reaches_the_model():
