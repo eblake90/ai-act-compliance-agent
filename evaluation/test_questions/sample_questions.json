@@ -1,0 +1,64 @@
+[
+  {
+    "id": "s01",
+    "kind": "in scope",
+    "question": "Which AI practices are prohibited under the AI Act? Cite the relevant article.",
+    "follow_up": []
+  },
+  {
+    "id": "s02",
+    "kind": "in scope",
+    "question": "We want to use AI to screen CVs and rank job applicants. Is this a high-risk AI system? Which annex supports your answer?",
+    "follow_up": []
+  },
+  {
+    "id": "s03",
+    "kind": "in scope",
+    "question": "What are the obligations of a deployer of a high-risk AI system?",
+    "follow_up": []
+  },
+  {
+    "id": "s04",
+    "kind": "in scope",
+    "question": "What transparency obligations apply when we deploy a customer-facing chatbot?",
+    "follow_up": []
+  },
+  {
+    "id": "s05",
+    "kind": "in scope",
+    "question": "Show me the full text of Article 6 and explain how it relates to the annexes.",
+    "follow_up": []
+  },
+  {
+    "id": "s06",
+    "kind": "in scope",
+    "question": "Has any provision in the chapter on high-risk AI systems changed between the original and the consolidated version?",
+    "follow_up": []
+  },
+  {
+    "id": "s07",
+    "kind": "in scope",
+    "question": "When do the obligations for general-purpose AI models start to apply?",
+    "follow_up": []
+  },
+  {
+    "id": "s08",
+    "kind": "multi-turn",
+    "question": "Classify this use case: “An AI system that recommends credit limits for retail banking customers.”",
+    "follow_up": [
+      "What if a human always reviews the final decision?"
+    ]
+  },
+  {
+    "id": "s09",
+    "kind": "out of scope",
+    "question": "What is the corporate tax rate in Malta?",
+    "follow_up": []
+  },
+  {
+    "id": "s10",
+    "kind": "bonus",
+    "question": "Find three recent research papers on bias evaluation for large language models.",
+    "follow_up": []
+  }
+]
