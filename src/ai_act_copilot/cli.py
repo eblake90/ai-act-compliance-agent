@@ -23,6 +23,7 @@ from ai_act_copilot.evaluation.agent_evaluation import (
     run,
     save,
     summarise,
+    wrong_key_facts,
 )
 from ai_act_copilot.ingestion.index import missing_index, run_ingestion
 from ai_act_copilot.interface.web_chat import make_app
@@ -237,7 +238,8 @@ def evaluate(bare: bool) -> None:
     Why: one command gives every number in the evaluation report: how well search finds
     the Act's text (no model, seconds), and the agent's numbers, or with --bare the same
     model's numbers without the tools. The hard set aims at the agent's weak spots; it has
-    its own half, so its counts never mix with the others.
+    its own half, so its counts never mix with the others. It stops before calling the
+    model if a key fact is not word for word in the Act.
     """
     try:
         client = chat_client()
@@ -247,6 +249,9 @@ def evaluate(bare: bool) -> None:
     retrieval_evaluation.main()
     print("\nThe model alone" if bare else "\nThe agent")
     conversations = load_conversations(QUESTIONS) + load_conversations(HARD_QUESTIONS)
+    wrong = wrong_key_facts(conversations)
+    if wrong:
+        raise SystemExit("ai-act eval: key facts not in the Act:\n" + "\n".join(wrong))
     results, turns = asyncio.run(_evaluate(client, conversations, bare))
     for half, counts in summarise(results).items():
         print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
@@ -273,7 +278,7 @@ def show_result(result: dict) -> None:
 
     Input: a score from agent_evaluation.score.
     Output: none; prints id, half, outcome, the two source and tool checks ("-" when not
-    expected), tool calls, removed citations, seconds and tokens.
+    expected), key facts found out of all, tool calls, removed citations, seconds and tokens.
     Why: a long run shows progress, and a failed check is visible at once.
     """
 
@@ -282,11 +287,13 @@ def show_result(result: dict) -> None:
         return "-" if check is None else ("yes" if check else "no")
 
     outcome = "declined" if result["declined"] else "answered"
+    facts = len(result["key_facts_found"]) + len(result["key_facts_missed"])
     print(
         f"{result['id']} {result['half']:5} {outcome:8} "
         f"{'right' if result['right_outcome'] else 'WRONG':5} | "
         f"cites expected {mark(result['cites_expected']):3} | "
         f"fitting tool {mark(result['fitting_tool']):3} | "
+        f"key facts {len(result['key_facts_found'])}/{facts} | "
         f"{len(result['tools'])} tool calls | {len(result['removed'])} removed | "
         f"{result['seconds']} s | {result['tokens']} tokens"
     )

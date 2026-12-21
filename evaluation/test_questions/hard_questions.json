@@ -14,6 +14,13 @@
       "list_obligations",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "name or trademark",
+        "in": "Article 25",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -32,6 +39,13 @@
       "list_obligations",
       "classify_use_case",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "2 December 2027",
+        "in": "Article 113",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -51,6 +65,13 @@
       "application_timeline",
       "classify_use_case",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "2 August 2028",
+        "in": "Article 113",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -67,6 +88,18 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "high impact capabilities",
+        "in": "Article 51",
+        "version": "consolidated"
+      },
+      {
+        "quote": "adversarial testing",
+        "in": "Article 55",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -82,6 +115,18 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "EUR 15 000 000",
+        "in": "Article 101",
+        "version": "consolidated"
+      },
+      {
+        "quote": "3 %",
+        "in": "Article 101",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -97,6 +142,13 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "whichever thereof is lower",
+        "in": "Article 99",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -114,6 +166,13 @@
       "compare_versions",
       "get_article",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "Providers and deployers of other AI systems",
+        "in": "Article 4a",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -128,6 +187,13 @@
     ],
     "tools": [
       "compare_versions"
+    ],
+    "key_facts": [
+      {
+        "quote": "The Commission and the Board",
+        "in": "Article 56",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -144,6 +210,18 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "varying levels of autonomy",
+        "in": "Article 3",
+        "version": "consolidated"
+      },
+      {
+        "quote": "rules defined solely by natural persons",
+        "in": "Recital 12",
+        "version": "original"
+      }
     ]
   },
   {
@@ -160,6 +238,13 @@
       "get_article",
       "classify_use_case",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "narrow procedural task",
+        "in": "Article 6",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -181,6 +266,18 @@
       "get_article",
       "search_ai_act",
       "list_obligations"
+    ],
+    "key_facts": [
+      {
+        "quote": "detecting financial fraud",
+        "in": "Annex III",
+        "version": "consolidated"
+      },
+      {
+        "quote": "EU database",
+        "in": "Article 49",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -202,6 +299,18 @@
       "list_obligations",
       "get_article",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "exposed thereto",
+        "in": "Article 50",
+        "version": "consolidated"
+      },
+      {
+        "quote": "instructions for use",
+        "in": "Article 26",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -217,6 +326,13 @@
     "tools": [
       "classify_use_case",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "social behaviour",
+        "in": "Article 5",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -227,7 +343,8 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   },
   {
     "id": "h15",
@@ -237,6 +354,7 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   }
 ]

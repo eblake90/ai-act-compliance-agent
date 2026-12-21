@@ -12,6 +12,18 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "subliminal techniques",
+        "in": "Article 5",
+        "version": "consolidated"
+      },
+      {
+        "quote": "untargeted scraping of facial images",
+        "in": "Article 5",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -29,6 +41,13 @@
       "classify_use_case",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "recruitment or selection of natural persons",
+        "in": "Annex III",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -45,6 +64,18 @@
       "list_obligations",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "human oversight",
+        "in": "Article 26",
+        "version": "consolidated"
+      },
+      {
+        "quote": "at least six months",
+        "in": "Article 26",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -62,6 +93,13 @@
       "search_ai_act",
       "get_article",
       "classify_use_case"
+    ],
+    "key_facts": [
+      {
+        "quote": "interacting with an AI system",
+        "in": "Article 50",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -76,6 +114,18 @@
     ],
     "tools": [
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "safety component",
+        "in": "Article 6",
+        "version": "consolidated"
+      },
+      {
+        "quote": "third-party conformity assessment",
+        "in": "Article 6",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -101,6 +151,18 @@
     ],
     "tools": [
       "compare_versions"
+    ],
+    "key_facts": [
+      {
+        "quote": "shall not qualify as safety components",
+        "in": "Article 6",
+        "version": "consolidated"
+      },
+      {
+        "quote": "single application",
+        "in": "Article 28",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -116,6 +178,13 @@
     "tools": [
       "application_timeline",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "2 August 2025",
+        "in": "Article 113",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -134,6 +203,18 @@
       "classify_use_case",
       "get_article",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "creditworthiness of natural persons",
+        "in": "Annex III",
+        "version": "consolidated"
+      },
+      {
+        "quote": "profiling of natural persons",
+        "in": "Article 6",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -144,7 +225,8 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   },
   {
     "id": "a10",
@@ -156,7 +238,8 @@
     "expected": [],
     "tools": [
       "search_research_papers"
-    ]
+    ],
+    "key_facts": []
   },
   {
     "id": "c01",
@@ -172,6 +255,18 @@
       "classify_use_case",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "workplace and education institutions",
+        "in": "Article 5",
+        "version": "consolidated"
+      },
+      {
+        "quote": "medical or safety reasons",
+        "in": "Article 5",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -189,6 +284,13 @@
       "classify_use_case",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "life and health insurance",
+        "in": "Annex III",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -205,6 +307,13 @@
       "search_ai_act",
       "get_article",
       "list_obligations"
+    ],
+    "key_facts": [
+      {
+        "quote": "deep fake",
+        "in": "Article 50",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -220,6 +329,18 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "EUR 35 000 000",
+        "in": "Article 99",
+        "version": "consolidated"
+      },
+      {
+        "quote": "7 %",
+        "in": "Article 99",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -236,6 +357,18 @@
       "list_obligations",
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "CE marking",
+        "in": "Article 23",
+        "version": "consolidated"
+      },
+      {
+        "quote": "authorised representative",
+        "in": "Article 23",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -251,6 +384,13 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "sufficiently detailed summary",
+        "in": "Article 53",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -266,6 +406,13 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "military, defence or national security purposes",
+        "in": "Article 2",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -281,6 +428,13 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "support the development of AI literacy",
+        "in": "Article 4",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -295,6 +449,18 @@
     ],
     "tools": [
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "Critical infrastructure",
+        "in": "Annex III",
+        "version": "consolidated"
+      },
+      {
+        "quote": "Administration of justice and democratic processes",
+        "in": "Annex III",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -312,6 +478,18 @@
       "list_obligations",
       "get_article",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "instructions for use",
+        "in": "Article 26",
+        "version": "consolidated"
+      },
+      {
+        "quote": "human oversight",
+        "in": "Article 26",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -327,6 +505,13 @@
     "tools": [
       "search_ai_act",
       "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "purely personal non-professional activity",
+        "in": "Article 2",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -342,6 +527,13 @@
     "tools": [
       "get_article",
       "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "within two weeks",
+        "in": "Article 52",
+        "version": "consolidated"
+      }
     ]
   },
   {
@@ -352,7 +544,8 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   },
   {
     "id": "c14",
@@ -362,7 +555,8 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   },
   {
     "id": "c15",
@@ -372,7 +566,8 @@
     ],
     "decline": true,
     "expected": [],
-    "tools": []
+    "tools": [],
+    "key_facts": []
   },
   {
     "id": "c16",
@@ -388,6 +583,18 @@
     ],
     "tools": [
       "compare_versions"
+    ],
+    "key_facts": [
+      {
+        "quote": "allocated adequate resources",
+        "in": "Article 64",
+        "version": "consolidated"
+      },
+      {
+        "quote": "remuneration fees applicable to the Commission",
+        "in": "Article 69",
+        "version": "consolidated"
+      }
     ]
   }
 ]

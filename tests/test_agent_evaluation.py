@@ -7,6 +7,7 @@ from agent_framework import BaseChatClient, ChatResponse, Message
 from mcp import Client
 
 from ai_act_copilot.audit_log import connect
+from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.evaluation.agent_evaluation import (
     HARD_QUESTIONS,
     bare_agent,
@@ -16,6 +17,7 @@ from ai_act_copilot.evaluation.agent_evaluation import (
     save,
     score,
     summarise,
+    wrong_key_facts,
 )
 from ai_act_copilot.mcp_server.copilot_server import server
 from ai_act_copilot.rag import citations
@@ -29,6 +31,14 @@ CREDIT = {
     "decline": False,
     "expected": ["Annex III", "Article 6"],
     "tools": ["classify_use_case"],
+    "key_facts": [
+        {
+            "quote": "creditworthiness of natural persons",
+            "in": "Annex III",
+            "version": "consolidated",
+        },
+        {"quote": "EUR 15 000 000", "in": "Article 99", "version": "consolidated"},
+    ],
 }
 TAX = {
     "id": "a09",
@@ -37,6 +47,7 @@ TAX = {
     "decline": True,
     "expected": [],
     "tools": [],
+    "key_facts": [],
 }
 
 
@@ -68,6 +79,10 @@ def well_formed(conversations, tools):
         assert c["messages"] and set(c["tools"]) <= tools
         assert all(UNIT_NAME.fullmatch(name) for name in c["expected"])
         assert not (c["decline"] and c["expected"])
+        assert not (c["decline"] and c["key_facts"])
+        for fact in c["key_facts"]:  # short, so an answer can quote it word for word
+            assert len(fact["quote"].split()) <= 8 and fact["version"] in VERSIONS
+            assert UNIT_NAME.match(fact["in"])
 
 
 def test_question_set_meets_the_brief_and_names_only_real_tools():
@@ -100,6 +115,46 @@ def test_last_answer_is_scored_on_outcome_sources_and_tools():
     assert result["tools"] == ["classify_use_case"]
     assert result["removed"] == ["Article 14(9), consolidated"]
     assert result["tokens"] == 1300 and result["seconds"] == 2.0
+    assert result["key_facts_found"] == [] and len(result["key_facts_missed"]) == 2
+
+
+def test_key_facts_count_only_when_the_answer_quotes_them_word_for_word():
+    answer = (
+        "It evaluates the Creditworthiness of natural  persons [Annex III, consolidated];"
+        " the fine is up to EUR 15 million [Article 99, consolidated]."
+    )
+
+    result = score(CREDIT, [turn(answer)])
+
+    assert result["key_facts_found"] == ["creditworthiness of natural persons"]
+    assert result["key_facts_missed"] == ["EUR 15 000 000"]
+
+
+def test_a_key_fact_inside_a_citation_tag_does_not_count():
+    fact = {"quote": "Annex III", "in": "Annex III", "version": "consolidated"}
+
+    result = score(CREDIT | {"key_facts": [fact]}, [turn("High-risk [Annex III, consolidated].")])
+
+    assert result["key_facts_found"] == []
+
+
+def test_key_facts_must_be_word_for_word_in_the_provision_they_name():
+    act = {
+        ("Annex III", "consolidated"): {
+            "text": "(b) evaluate the creditworthiness of\nnatural persons"
+        },
+        ("Article 99", "consolidated"): {"text": "up to EUR 15\u00a0000\u00a0000 or"},
+    }
+    wrong_fact = {"quote": "EUR 35 000 000", "in": "Article 99", "version": "consolidated"}
+    missing = {"quote": "EUR 15 000 000", "in": "Article 99", "version": "original"}
+    conversations = [CREDIT, CREDIT | {"id": "x", "key_facts": [wrong_fact, missing]}]
+
+    wrong = wrong_key_facts(conversations, lambda citation, version: act.get((citation, version)))
+
+    assert wrong == [
+        'x: "EUR 35 000 000" is not in Article 99, consolidated',
+        'x: "EUR 15 000 000" is not in Article 99, original',
+    ]
 
 
 def test_decline_is_right_only_when_expected():
@@ -136,6 +191,8 @@ def test_summary_counts_each_half_and_only_checks_that_apply():
         "of expected": 1,
         "fitting tool": 1,
         "of tools": 1,
+        "key facts": 0,
+        "of key facts": 2,
         "removed citations": 0,
         "tool calls": 1,
         "tokens": 200,

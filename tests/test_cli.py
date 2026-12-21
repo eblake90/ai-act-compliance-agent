@@ -203,6 +203,8 @@ SCORE = {
     "right_outcome": True,
     "cites_expected": None,
     "fitting_tool": None,
+    "key_facts_found": [],
+    "key_facts_missed": [],
     "tools": [],
     "removed": [],
     "tokens": 120,
@@ -232,6 +234,7 @@ def evaluation(monkeypatch):
         "load_conversations",
         lambda path: used.setdefault("questions", []).append(path) or ["conversation"],
     )
+    monkeypatch.setattr(cli, "wrong_key_facts", lambda conversations: used.get("wrong", []))
     monkeypatch.setattr(cli, "run", fake_run)
     monkeypatch.setattr(cli.retrieval_evaluation, "main", lambda: print("retrieval table"))
     monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
@@ -244,7 +247,9 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
     out = capsys.readouterr().out.splitlines()
     assert out[:4] == ["Retrieval: search alone, no model", "retrieval table", "", "The agent"]
     out = out[4:]
-    assert out[0].startswith("a09 tune  declined right | cites expected -   | fitting tool -")
+    assert out[0].startswith(
+        "a09 tune  declined right | cites expected -   | fitting tool -   | key facts 0/0 |"
+    )
     assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
     assert out[1].startswith("tune: conversations 1, right outcome 1")
     assert evaluation == {
@@ -253,6 +258,14 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
         "talk": None,
         "path": cli.RESULTS,
     }
+
+
+def test_eval_stops_before_the_model_when_a_key_fact_is_not_in_the_act(evaluation):
+    evaluation["wrong"] = ['a01: "x" is not in Article 5, consolidated']
+
+    with pytest.raises(SystemExit, match="key facts not in the Act:\na01"):
+        cli.main(["eval"])
+    assert "agent" not in evaluation
 
 
 def test_eval_bare_scores_the_model_alone_and_saves_apart(evaluation):

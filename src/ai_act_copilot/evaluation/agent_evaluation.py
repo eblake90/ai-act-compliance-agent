@@ -12,7 +12,8 @@ from agent_framework import Agent, SupportsChatGetResponse
 from ai_act_copilot.agent.copilot_agent import Conversation
 from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.rag.answer import DECLINE
-from ai_act_copilot.rag.citations import UNIT_NAME, check_against_act
+from ai_act_copilot.rag.citations import TAG, UNIT_NAME, check_against_act
+from ai_act_copilot.rag.lookup import lookup
 
 QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
 HARD_QUESTIONS = Path("evaluation/test_questions/hard_questions.json")  # check only, never tuned on
@@ -25,6 +26,7 @@ with its version, such as [Article 6(1), consolidated]. If a question is not abo
 Act, reply with exactly this sentence: {DECLINE}"""
 # a bracket holding several citations, as in "[Article 6(2), consolidated; Annex III, ...]"
 SEVERAL = re.compile(r"\[([^\[\]]*;[^\[\]]*)\]")
+CURLY_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 
 
 def load_conversations(path: Path = QUESTIONS) -> list[dict]:
@@ -32,7 +34,9 @@ def load_conversations(path: Path = QUESTIONS) -> list[dict]:
 
     Input: a JSON file of objects with id, half ("tune" or "check"), messages (one or more,
     sent in order), decline (true if the last message must be declined), expected (the
-    articles or annexes a good last answer cites) and tools (the tools that fit).
+    articles or annexes a good last answer cites), tools (the tools that fit) and key_facts
+    (short quotes from the Act a good last answer repeats word for word, each with the
+    provision and version it is quoted from).
     Output: the conversations as a list of dicts, in file order.
     Why: the questions live in data, not code, so nothing in the agent can be fitted to them.
     """
@@ -120,10 +124,11 @@ def score(conversation: dict, turns: list[dict]) -> dict:
     Input: the conversation and its turns.
     Output: id, half, declined, right_outcome (an empty answer is never right),
     cites_expected (None when nothing is expected), fitting_tool (None when no tool is
-    expected), the tools called in order, the removed citations, and the tokens and seconds
-    of all turns.
+    expected), the key facts found and missed, the tools called in order, the removed
+    citations, and the tokens and seconds of all turns.
     Why: each check is a fact read from the turns, so a failure points to its cause in the
-    trace; a rule cannot judge whether an answer states the law correctly, so none tries.
+    trace. A rule cannot judge whether an answer states the law correctly, but it can tell
+    whether the answer repeats the Act's own words for the facts that matter, such as a date.
     """
     last = turns[-1]
     declined = DECLINE in last["answer"]
@@ -131,6 +136,8 @@ def score(conversation: dict, turns: list[dict]) -> dict:
     cited = {UNIT_NAME.match(source["citation"])[0] for source in last["sources"]}
     tools = [call["tool"] for turn in turns for call in turn["tool_calls"]]
     expected, fitting = set(conversation["expected"]), set(conversation["tools"])
+    said = _plain(TAG.sub("", last["answer"])).casefold()  # the answer's words, not its tags
+    quotes = [fact["quote"] for fact in conversation["key_facts"]]
     return {
         "id": conversation["id"],
         "half": conversation["half"],
@@ -138,11 +145,48 @@ def score(conversation: dict, turns: list[dict]) -> dict:
         "right_outcome": declined if conversation["decline"] else answered,
         "cites_expected": bool(cited & expected) if expected else None,
         "fitting_tool": bool(fitting.intersection(tools)) if fitting else None,
+        "key_facts_found": [quote for quote in quotes if _plain(quote).casefold() in said],
+        "key_facts_missed": [quote for quote in quotes if _plain(quote).casefold() not in said],
         "tools": tools,
         "removed": [removed for turn in turns for removed in turn["removed_citations"]],
         "tokens": sum(turn["tokens"].get("total_token_count") or 0 for turn in turns),
         "seconds": round(sum(turn["seconds"] for turn in turns), 1),
     }
+
+
+def _plain(text: str) -> str:
+    """Write text without its spaces and with straight quotes.
+
+    Input: any text, such as "EUR 35 000 000" or an answer.
+    Output: the same characters without spaces, line breaks or curly quotes ("EUR35000000").
+    Why: a key fact must be quoted word for word, but the Act's text has non-breaking spaces
+    and line breaks where an answer has plain spaces, and either may use curly quotes.
+    """
+    return re.sub(r"\s+", "", text.translate(CURLY_QUOTES))
+
+
+def wrong_key_facts(
+    conversations: list[dict], find: Callable[[str, str], dict | None] = lookup
+) -> list[str]:
+    """List every key fact that is not word for word in the provision it is quoted from.
+
+    Input: the conversations and the function that reads a provision's text (lookup on the
+    index by default).
+    Output: one line for each key fact whose provision is missing in that version, or whose
+    text does not hold the quote; an empty list when every quote is real.
+    Why: a key fact scores answers, so a misquoted one would mark a right answer wrong; it is
+    checked against the stored Act before every run, never against past answers.
+    """
+    wrong = []
+    for conversation in conversations:
+        for fact in conversation["key_facts"]:
+            unit = find(fact["in"], fact["version"])
+            if not unit or _plain(fact["quote"]) not in _plain(unit["text"]):
+                wrong.append(
+                    f'{conversation["id"]}: "{fact["quote"]}" is not in '
+                    f"{fact['in']}, {fact['version']}"
+                )
+    return wrong
 
 
 async def run(
@@ -174,8 +218,8 @@ def summarise(results: list[dict]) -> dict[str, dict[str, int]]:
 
     Input: the scores of every conversation.
     Output: for each half: conversations, right outcomes, citing an expected source (out of
-    those that expect one), a fitting tool (out of those that expect one), removed
-    citations, tool calls, tokens and seconds.
+    those that expect one), a fitting tool (out of those that expect one), key facts found
+    (out of all key facts), removed citations, tool calls, tokens and seconds.
     Why: the tune half shows what was fixed on; the check half, never tuned on, shows how
     well that holds on new questions.
     """
@@ -191,6 +235,8 @@ def summarise(results: list[dict]) -> dict[str, dict[str, int]]:
                     "of expected",
                     "fitting tool",
                     "of tools",
+                    "key facts",
+                    "of key facts",
                     "removed citations",
                     "tool calls",
                     "tokens",
@@ -207,6 +253,8 @@ def summarise(results: list[dict]) -> dict[str, dict[str, int]]:
         if result["fitting_tool"] is not None:
             half["of tools"] += 1
             half["fitting tool"] += result["fitting_tool"]
+        half["key facts"] += len(result["key_facts_found"])
+        half["of key facts"] += len(result["key_facts_found"]) + len(result["key_facts_missed"])
         half["removed citations"] += len(result["removed"])
         half["tool calls"] += len(result["tools"])
         half["tokens"] += result["tokens"]
