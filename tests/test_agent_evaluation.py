@@ -1,10 +1,12 @@
 import asyncio
 import json
+from contextlib import closing
 
 import pytest
 from agent_framework import BaseChatClient, ChatResponse, Message
 from mcp import Client
 
+from ai_act_copilot.audit_log import connect
 from ai_act_copilot.evaluation.agent_evaluation import (
     bare_agent,
     hold_bare,
@@ -190,3 +192,17 @@ def test_bare_model_brackets_listing_several_citations_are_read_one_by_one(act):
     first = turns[0][0]
     assert [source["citation"] for source in first["sources"]] == ["Annex III, point 5"]
     assert first["removed_citations"] == ["Article 52(1), consolidated"]
+
+
+def test_bare_model_turns_are_written_to_the_audit_log(act):
+    model = ScriptedModel("High-risk [Annex III, point 5(b), consolidated].", "Still.", DECLINE)
+
+    asyncio.run(run(bare_agent(model), [CREDIT, TAX], talk=hold_bare))
+
+    with closing(connect()) as db:
+        rows = db.execute("SELECT question, answer FROM turns ORDER BY id").fetchall()
+    assert rows == [
+        ("Classify: credit limits.", "High-risk [Annex III, point 5(b), consolidated]."),
+        ("What if a human reviews it?", "Still."),
+        ("Tax?", DECLINE),
+    ]

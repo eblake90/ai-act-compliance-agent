@@ -3,12 +3,14 @@
 import json
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 
 from agent_framework import Agent, SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation
+from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.rag.answer import DECLINE
 from ai_act_copilot.rag.citations import UNIT_NAME, check_against_act
 
@@ -63,9 +65,10 @@ async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
     """Send a conversation's messages to the bare model, and check its citations in the Act.
 
     Input: the agent from bare_agent() and one conversation.
-    Output: turns shaped like Conversation.ask's: the answer, "sources" (citations the
-    index holds), "removed_citations" (citations the Act does not hold, as written), no tool
-    calls, tokens and seconds.
+    Output: turns shaped like Conversation.ask's: time, session, model, question, the answer,
+    "sources" (citations the index holds), "removed_citations" (citations the Act does not
+    hold, as written), no tool calls, tokens and seconds. Each turn is written to the audit
+    log, as the agent's are.
     Why: the baseline is scored by the same rules as the agent; its citations are only
     looked up, not removed, to count how often a model from memory cites a provision that
     does not exist. Its instructions do not ask for one citation per bracket, so a bracket
@@ -74,12 +77,17 @@ async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
     session, turns = agent.create_session(), []
     for message in conversation["messages"]:
         start = perf_counter()
+        time = datetime.now(UTC).isoformat(timespec="seconds")
         reply = await agent.run(message, session=session)
         text = reply.text.strip()
         each = _one_per_bracket(text)
         _, sources, missing = check_against_act(each, set(UNIT_NAME.findall(each)))
         turns.append(
             {
+                "time": time,
+                "session": session.session_id,
+                "model": getattr(agent.client, "model", None),
+                "question": message,
                 "answer": text,
                 "sources": sources,
                 "removed_citations": missing,
@@ -88,6 +96,7 @@ async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
                 "seconds": round(perf_counter() - start, 3),
             }
         )
+        log_turn(turns[-1])
     return turns
 
 
