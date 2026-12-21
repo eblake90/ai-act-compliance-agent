@@ -115,10 +115,12 @@ async def open_agent(
         "allow_concurrent_invocation": False,  # one call at a time, so they log in order
         "include_detailed_errors": True,  # our tool errors tell the model how to retry
     }
+    # The server's prompts are templates for people to pick in their MCP client; loaded here
+    # they would become tools the model could call.
     if server:
-        tools = MCPStdioTool("ai-act", mcp_client=server)
+        tools = MCPStdioTool("ai-act", mcp_client=server, load_prompts=False)
     else:
-        tools = MCPStdioTool("ai-act", command="ai-act", args=["serve"])
+        tools = MCPStdioTool("ai-act", command="ai-act", args=["serve"], load_prompts=False)
     async with tools:
         yield Agent(
             chat,

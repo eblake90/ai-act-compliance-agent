@@ -6,9 +6,11 @@ import pytest
 from mcp import Client
 
 from ai_act_copilot.audit_log import connect
+from ai_act_copilot.config import NOTICE
 from ai_act_copilot.mcp_server import classify_use_case as classify
 from ai_act_copilot.mcp_server import get_article as article_tool
 from ai_act_copilot.mcp_server import search_ai_act as search_tool
+from ai_act_copilot.mcp_server import table_of_contents as contents_module
 from ai_act_copilot.mcp_server.copilot_server import server
 
 HIT = {
@@ -216,3 +218,57 @@ def test_every_tool_call_is_logged_with_client_inputs_and_output(searched):
     assert json.loads(search[2]) == {"query": "social scoring"}
     assert "Article 5(1)" in search[3] and search[4] == 0
     assert article[1] == "get_article" and "Give article_number" in article[3] and article[4] == 1
+
+
+class Stored:
+    """A stand-in for the index that holds the metadata of two chunks."""
+
+    def get(self, where, include):
+        article = {"unit_type": "article", "number": "1", "title": "Subject matter"}
+        article |= {"chapter": "I", "chapter_title": "General provisions", "section": ""}
+        annex = {"unit_type": "annex", "number": "III", "title": "High-risk AI systems - 4."}
+        return {"metadatas": [article | {"section_title": ""}, annex]}
+
+
+def test_the_table_of_contents_is_read_as_a_resource_and_logged(monkeypatch):
+    monkeypatch.setattr(contents_module, "default_collection", Stored)
+
+    async def run():
+        async with Client(server) as client:
+            return await client.read_resource("ai-act://contents/consolidated")
+
+    [content] = asyncio.run(run()).contents
+    outline = json.loads(content.text)
+    assert outline["chapters"][0]["sections"][0]["articles"] == [
+        {"number": "1", "title": "Subject matter"}
+    ]
+    assert outline["annexes"] == [{"number": "III", "title": "High-risk AI systems"}]
+    with closing(connect()) as db:
+        [row] = db.execute("SELECT tool, arguments, failed FROM mcp_calls").fetchall()
+    assert row == ("resources/read", '{"uri": "ai-act://contents/consolidated"}', 0)
+
+
+def test_the_assessment_prompt_names_the_role_the_tools_and_the_notice():
+    async def run():
+        async with Client(server) as client:
+            listed = (await client.list_prompts()).prompts
+            filled = await client.get_prompt(
+                "compliance_assessment",
+                {"use_case_description": "Ranks CVs of job applicants.", "role": "deployer"},
+            )
+            return listed, filled
+
+    listed, filled = asyncio.run(run())
+    [prompt] = listed
+    assert [(a.name, a.required) for a in prompt.arguments] == [
+        ("use_case_description", True),
+        ("role", True),
+        ("sector", False),
+    ]
+    text = filled.messages[0].content.text
+    assert "We are the deployer." in text and "Ranks CVs of job applicants." in text
+    assert 'list_obligations for the role "deployer"' in text
+    assert text.endswith(NOTICE)
+    with closing(connect()) as db:
+        [row] = db.execute("SELECT tool, failed FROM mcp_calls").fetchall()
+    assert row == ("prompts/get", 0)
