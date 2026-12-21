@@ -1,9 +1,8 @@
 {
-  "agent_run": "2026-12-21T09:31:34+00:00",
+  "agent_run": "2026-12-21T14:32:01+00:00",
   "alone_run": "2026-12-20T17:41:03+00:00",
   "labels": {
     "agent": {
-      "a06": "Wrong on the law",
       "h03": "Wrong on the law"
     },
     "alone": {
@@ -19,42 +18,86 @@
   "findings": {
     "agent": {
       "a01": {
-        "finding": "Right, but cites Article 5(1b) for a rule that is in Article 5(1a).",
-        "mistake": "Wrong paragraph",
-        "severity": "Minor",
+        "finding": "Right in other words.",
+        "mistake": "Paraphrased quote",
+        "severity": "Scoring only",
         "act": [
-          "Article 5(1a), consolidated",
-          "Article 5(1b), consolidated"
+          "Article 5(1), consolidated"
+        ]
+      },
+      "a03": {
+        "finding": "The duties are right, but it says all of Chapter III, Section 3 is unchanged. It compared only Article 26; Articles 17(2), 25(2), 25(4), 27(4) and 27(5) were amended.",
+        "mistake": "Wrong detail",
+        "severity": "Moderate",
+        "act": [
+          "Article 17(2), consolidated",
+          "Article 25(2), consolidated",
+          "Article 25(4), consolidated",
+          "Article 27(4), consolidated",
+          "Article 27(5), consolidated"
         ]
       },
       "a06": {
-        "finding": "Says the Article 10(5) rule on sensitive data was removed. It moved to Article 4a, which widens it.",
-        "mistake": "Wrong on the law",
-        "severity": "Major",
+        "finding": "Right, also on the rule that moved to Article 4a. But it says all three new paragraphs of Article 6 are about safety components; Article 6(1c) is about third-party assessment.",
+        "mistake": "Imprecise summary",
+        "severity": "Minor",
         "act": [
-          "Article 10(5), original",
+          "Article 6(1a), consolidated",
+          "Article 6(1c), consolidated",
           "Article 4a(1), consolidated",
           "Article 4a(2), consolidated"
         ]
       },
-      "a07": {
-        "finding": "Leaves out Article 111(3): models on the market before 2 August 2025 have until 2 August 2027.",
-        "mistake": "Missing deadline",
-        "severity": "Moderate",
+      "a08": {
+        "finding": "Right: the quote is in its first answer.",
+        "mistake": "Quote in an earlier answer",
+        "severity": "Scoring only",
         "act": [
-          "Article 111(3), consolidated"
+          "Annex III, consolidated"
         ]
       },
-      "a08": {
-        "finding": "Right, but puts slightly changed words of Article 6(3) in quotation marks.",
-        "mistake": "Altered quote",
+      "c05": {
+        "finding": "Right on the importer's duties. Says Article 6(1c) is about safety components; it is about third-party assessment.",
+        "mistake": "Imprecise summary",
         "severity": "Minor",
         "act": [
-          "Article 6(3), consolidated"
+          "Article 6(1c), consolidated"
+        ]
+      },
+      "c07": {
+        "finding": "Right, but opens with “Yes” to “is it covered?” and then says it is outside the Act.",
+        "mistake": "Contradictory opening",
+        "severity": "Minor",
+        "act": [
+          "Article 2(3), consolidated"
+        ]
+      },
+      "c10": {
+        "finding": "The last answer limits the fundamental rights assessment to public schools. Article 27(1) also covers private entities providing public services, as its first answer said.",
+        "mistake": "Missing condition",
+        "severity": "Moderate",
+        "act": [
+          "Article 27(1), consolidated"
+        ]
+      },
+      "c11": {
+        "finding": "Right, but our quote check took the marks off its own words, which left an unclear sentence.",
+        "mistake": "Unclear sentence",
+        "severity": "Scoring only"
+      },
+      "c16": {
+        "finding": "Right. The four removed citations are real, but it may cite only text it has read. Removing them left the last sentence unfinished.",
+        "mistake": "Cited without opening",
+        "severity": "Scoring only",
+        "act": [
+          "Article 65, consolidated",
+          "Article 66, consolidated",
+          "Article 67, consolidated",
+          "Article 68, consolidated"
         ]
       },
       "h03": {
-        "finding": "Applied every high-risk duty to machinery, where Article 2(2) leaves only Article 6(1), Article 60a and Articles 102 to 112. It also placed machinery in Section A of Annex I (it is in Section B, point 21), so it applied Article 25(3).",
+        "finding": "Applies every high-risk duty to machinery, where Article 2(2) leaves only Article 6(1), Article 60a and Articles 102 to 112. It also places machinery in Section A of Annex I (it is in Section B, point 21), so it applies Article 25(3).",
         "mistake": "Wrong on the law",
         "severity": "Major",
         "act": [
@@ -63,29 +106,44 @@
           "Article 25(3), consolidated"
         ]
       },
-      "h04": {
-        "finding": "Right in other words: it wrote “high-impact capabilities”.",
+      "h05": {
+        "finding": "Right: it wrote the amount with commas.",
         "mistake": "Paraphrased quote",
         "severity": "Scoring only",
         "act": [
-          "Article 51(1), consolidated"
+          "Article 101(1), consolidated"
         ]
       },
       "h06": {
-        "finding": "Right on the fine. Dates every ban 2 February 2025, but the two new ones apply from 2 December 2026.",
-        "mistake": "Missing date",
-        "severity": "Moderate",
+        "finding": "Right in other words.",
+        "mistake": "Paraphrased quote",
+        "severity": "Scoring only",
         "act": [
-          "Article 99(6), consolidated",
-          "Article 113, consolidated"
+          "Article 99(6), consolidated"
         ]
       },
       "h08": {
-        "finding": "Gives the monitoring of the codes to the Commission alone; Article 56(6) gives it to the Commission and the Board. The five removed citations are real, but it may cite only text it has read.",
+        "finding": "Gives the monitoring of the codes to the Commission alone; Article 56(6) gives it to the Commission and the Board.",
         "mistake": "Wrong detail",
         "severity": "Moderate",
         "act": [
           "Article 56(6), consolidated"
+        ]
+      },
+      "h09": {
+        "finding": "Right. It leaves out these words of the definition, but the answer turns on another part.",
+        "mistake": "Quote left out",
+        "severity": "Scoring only",
+        "act": [
+          "Article 3, point (1), consolidated"
+        ]
+      },
+      "h10": {
+        "finding": "Right on the exception. Says Article 6(1c) is about safety components; it is about third-party assessment.",
+        "mistake": "Imprecise summary",
+        "severity": "Minor",
+        "act": [
+          "Article 6(1c), consolidated"
         ]
       },
       "h11": {
@@ -94,6 +152,14 @@
         "severity": "Scoring only",
         "act": [
           "Annex III, consolidated"
+        ]
+      },
+      "h12": {
+        "finding": "Right: the quote is in its first answer.",
+        "mistake": "Quote in an earlier answer",
+        "severity": "Scoring only",
+        "act": [
+          "Article 50(3), consolidated"
         ]
       }
     },
@@ -218,8 +284,12 @@
       "h03"
     ],
     [
+      "Call a section unchanged only after comparing all of it",
+      "a03"
+    ],
+    [
       "Open the articles a comparison lists before citing them",
-      "h08"
+      "c16"
     ],
     [
       "Quote dates, amounts and defined terms word for word",
@@ -229,15 +299,19 @@
   "limits": [
     [
       "One run per question",
-      "The results show a direction, not an exact error rate. Over three runs, held-out key facts were 33, 32 and 33 of 37, and removed citations 9, 3 and 5."
+      "The results show a direction, not an exact error rate. Over four runs, held-out key facts were 33, 32, 33 and 31 of 37, and removed citations 9, 3, 5 and 4."
     ],
     [
       "Rules, not reasoning",
-      "The start dates in the answers were compared with Article 113, but not every answer was read in full, so other legal errors are possible."
+      "Every agent answer of this run was read in full against the stored Act, but not by a lawyer. Not every answer of the model alone was read in full, so its mistakes may be undercounted."
     ],
     [
       "Held-out questions",
       "No setting was chosen on them, but two general citation fixes came from reading an earlier held-out run."
+    ],
+    [
+      "Fixes made before this run",
+      "The check on quoted words and the comparison's “moved” result were added after reading the previous run's answers (a08 and a06), so a06 is not an unseen test of the second."
     ],
     [
       "Exact quotes",
