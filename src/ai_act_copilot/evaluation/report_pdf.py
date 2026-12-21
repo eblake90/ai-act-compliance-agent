@@ -97,6 +97,8 @@ def write_pdf(blocks: list[tuple], path: Path) -> None:
                 story.append(PageBreak())
             elif kind == "heading":  # never alone at the foot of a page
                 story.append(CondPageBreak(75 * mm))
+            elif content[0].endswith(":"):  # kept with the table it leads into
+                story.append(CondPageBreak(30 * mm))
             story.append(Paragraph(_markup(content[0]), STYLES[kind]))
     SimpleDocTemplate(
         str(path), pagesize=A4, title="Evaluation report", author="", invariant=1,
@@ -119,12 +121,13 @@ def _table(header: list[str], rows: list[list[str]], widths: list[int]) -> Table
 
     Input: the header, the rows and each column's share of the width, in percent.
     Output: the table; its header repeats when it runs over a page.
-    Why: a long table is set smaller, so the appendix stays on one page.
+    Why: a long or wide table is set smaller, so the appendix stays on one page.
     """
-    size = 8.2 if len(rows) > 20 else 9.5
+    dense = len(rows) > 20 or len(header) > 5
+    size = 8.2 if dense else 9.5
     cell = ParagraphStyle("cell", BODY, fontSize=size, leading=size * 1.25)
     head = ParagraphStyle("head", cell, fontName="Times-Bold", textColor=MUTED)
-    pad = 1.7 if len(rows) > 20 else 3.6
+    pad = 1.7 if dense else 3.6
     return Table(
         [
             [Paragraph(_markup(text), style) for text in line]

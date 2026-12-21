@@ -12,6 +12,18 @@ REVIEW = FOLDER / "review.json"  # what code cannot judge, written after reading
 NAMES = {"tune": "The brief's", "check": "Our own", "hard": "Hard"}
 RIGHT = ("Right", "Declined")
 
+# The two sides of the comparison, and their keys in the review.
+WHO = {"Agent": "agent", "Model alone": "alone"}
+# How much a mistake matters to someone who relies on the answer.
+SEVERITIES = {
+    "Major": "States the law wrongly in a way that would change the advice, or gives no answer.",
+    "Moderate": "Gets a detail wrong, leaves out a provision, date or condition the question"
+    " needs, or uses an out-of-date text.",
+    "Minor": "Right in substance, but a reference is imprecise: a wrong paragraph, or quoted words"
+    " slightly changed.",
+    "Scoring only": "The answer is right but a check missed it, or our set-up caused the failure.",
+}
+
 
 def write_report(folder: Path = FOLDER) -> list[Path]:
     """Build the report from the saved results and write both files.
@@ -122,7 +134,7 @@ def report_blocks(
         *question_files(conversations),
         *marking(conversations, agent),
         *comparison(agent, alone, search, review),
-        *findings(agent, review),
+        *findings(agent, alone, review),
         *appendix(conversations, agent, alone, review),
     ]
 
@@ -259,19 +271,40 @@ def comparison(agent: list[dict], alone: list[dict], search: dict, review: dict)
         for label, part, whole in shares
     ]
     labels = review.get("labels", {})
-    failed = {}  # the held-out answers that code counts as right and the review as failures
-    for who, name, results in (("agent", "the agent", agent), ("alone", "the model alone", alone)):
-        named = labels.get(who, {})
-        failed[name] = [
-            r["id"]
-            for r in results
-            if r["half"] in held and r["right_outcome"] and r["id"] in named
+    failed = {  # the answers that code counts as right and the review as failures
+        halves: [
+            [
+                r["id"]
+                for r in run
+                if r["half"] in halves and r["right_outcome"] and r["id"] in named
+            ]
+            for run, named in ((agent, labels.get("agent", {})), (alone, labels.get("alone", {})))
         ]
+        for halves in (held, ("tune",))
+    }
     rows[0][1:] = [
-        cell + (" ¹" if ids else "") for cell, ids in zip(rows[0][1:], failed.values(), strict=True)
+        cell + (" ¹" if ids else "") for cell, ids in zip(rows[0][1:], failed[held], strict=True)
     ]
-    note = "; ".join(f"{', '.join(ids)} for {name}" for name, ids in failed.items() if ids)
-    footnote = f"¹ Counted by code. The review (section 4) marks some of these as failures: {note}."
+    notes = [
+        "; ".join(
+            f"{', '.join(ids)} for {name}"
+            for name, ids in zip(("the agent", "the model alone"), sides, strict=True)
+            if ids
+        )
+        for sides in failed.values()
+    ]
+    footnote = " ".join(
+        f"{lead}: {note}."
+        for lead, note in zip(
+            (
+                "¹ Counted by code. The review (section 4) marks some of these as failures",
+                "Of the brief's questions, below",
+            ),
+            notes,
+            strict=True,
+        )
+        if note
+    )
     rows += [
         ["Fitting tool", f"{ours['fitting tool']} of {ours['of tools']}", "–"],
         ["Citations that failed the check", *(str(r["removed citations"]) for r in (ours, bare))],
@@ -297,6 +330,8 @@ def comparison(agent: list[dict], alone: list[dict], search: dict, review: dict)
                     str(run["removed citations"]),
                 ]
             )
+    for row, ids in zip(sets, failed[("tune",)], strict=False):  # the brief's come first
+        row[2] += " ¹" if ids else ""
     if told:
         sets[1][2] += " ²"  # the model alone on the brief's questions
     found = retrieval_evaluation.summarise(search["in_scope"])["check"]
@@ -316,7 +351,7 @@ def comparison(agent: list[dict], alone: list[dict], search: dict, review: dict)
             *([(run[part], run[whole]) for _, part, whole in shares] for run in (ours, bare)),
         ),
         ("table", ["Held-out questions", "Agent", "Model alone"], rows, [50, 25, 25]),
-        *([("text", footnote)] if note else []),
+        *([("text", footnote)] if footnote else []),
         ("text", "The same checks for each question file:"),
         (
             "table",
@@ -366,36 +401,130 @@ def _each(counts: Counter, name: str, form: str) -> str:
     return form.format(counts[name] / counts["conversations"])
 
 
-def findings(agent: list[dict], review: dict) -> list[tuple]:
-    """List what failed: from the scores, then from the written review when there is one.
+def findings(agent: list[dict], alone: list[dict], review: dict) -> list[tuple]:
+    """List what went wrong in the answers, how severe it is, and what comes next.
 
-    Input: the agent's results and the review ({} when there is none).
+    Input: both runs' results and the review ({} when there is none).
     Output: the section's blocks.
     Why: the failures say more than the totals about what to improve next.
     """
-    rows = [
-        [result["id"], "Key fact not word for word: " + _quoted(result["key_facts_missed"])]
-        for result in agent
-        if result["key_facts_missed"]
-    ]
-    rows += [
-        [result["id"], "Citations removed: " + ", ".join(result["removed"])]
-        for result in agent
-        if result["removed"]
-    ]
+    brief, others = (mistakes(agent, alone, review, held_out) for held_out in (False, True))
     blocks: list[tuple] = [("heading", "4. What went wrong, and what is next")]
     if review:
-        blocks.append(("text", "Found by reading the answers:"))
-        blocks.append(("table", ["Id", "What happened"], review["findings"], [8, 92]))
-    if rows:
-        blocks.append(("text", "Found by code in the agent's answers:"))
-        blocks.append(("table", ["Id", "What happened"], sorted(rows), [8, 92]))
+        counts = [
+            [f"**{severity}**", meaning, *(_of(brief[0], who, severity) for who in WHO)]
+            for severity, meaning in SEVERITIES.items()
+        ]
+        blocks += [
+            ("table", ["Severity", "What it means", *WHO], counts, [14, 58, 14, 14]),
+            ("text", "The counts are for the brief's questions; each answer counts once."),
+        ]
+    blocks.append(("text", "The brief's questions, one by one:"))
+    blocks += _mistake_table(*brief)
+    if others[0]:
+        blocks.append(
+            (
+                "text",
+                (
+                    "The held-out questions where the agent failed a check or reading found a"
+                    " mistake. Not every held-out answer was read in full, so mistakes can be missing:"
+                ),
+            )
+        )
+        blocks += _mistake_table(*others)
     if review:
         blocks.append(("table", ["Next step", "Would fix"], review["next_steps"], [72, 28]))
         blocks.append(("table", ["Limit", "What it means"], review["limits"], [28, 72]))
     else:
         blocks.append(("text", "Nobody has written a review of these runs' answers yet."))
     return blocks
+
+
+def mistakes(
+    agent: list[dict], alone: list[dict], review: dict, held_out: bool
+) -> tuple[list[list[str]], list[str]]:
+    """Put what the checks found beside what a reader found, for one set of the questions.
+
+    Input: both runs' results, the review ({} when there is none), and whether to take the
+    held-out questions or the brief's.
+    Output: a row per answer (id, who, checks, reading, type of mistake, severity), and the
+    ids where a missed quote was given earlier in the chat.
+    Why: an answer can pass every check and still misstate the law, or fail one and be right.
+    """
+    bare = {result["id"]: result for result in alone}
+    rows, earlier = [], []
+    for result in (r for r in agent if (r["half"] != "tune") == held_out):
+        asked = result["id"]
+        for who, run in zip(WHO, (result, bare[asked]), strict=True):
+            checks, quoted_before = failed_checks(run)
+            found = review.get("findings", {}).get(WHO[who], {}).get(asked, {})
+            failed = checks != "All passed."
+            if held_out and not found and not (failed and who == "Agent"):
+                continue
+            grade = found.get("severity", "Not graded" if failed else "–")
+            rows.append(
+                [asked, who, checks, found.get("finding", "–"), found.get("mistake", "–"), grade]
+            )
+            if quoted_before and asked not in earlier:
+                earlier.append(asked)
+    return rows, earlier
+
+
+def _mistake_table(rows: list[list[str]], earlier: list[str]) -> list[tuple]:
+    """Draw the rows of mistakes() as a table.
+
+    Input: what mistakes() returns.
+    Output: the table, and a line on the quotes given earlier in the chat, if there are any.
+    Why: the brief's and the held-out questions are shown in the same way.
+    """
+    ids = [row[0] for row in rows]
+    shown = [["" if row[0] in ids[:n] else row[0], *row[1:]] for n, row in enumerate(rows)]
+    header = ["Id", "Who", "Found by the checks", "Found by reading", "Type of mistake", "Severity"]
+    blocks: list[tuple] = [("table", header, shown, [6, 13, 26, 30, 14, 11])]
+    if earlier:
+        line = (
+            f"In {', '.join(earlier)} the missed quote is in an earlier answer of the chat; the check"
+            " reads only the last one."
+        )
+        blocks.append(("text", line))
+    return blocks
+
+
+def _of(rows: list[list[str]], who: str, severity: str) -> str:
+    """Count one side's answers of one severity.
+
+    Input: the rows of mistakes(), "Agent" or "Model alone", and the severity.
+    Output: such as "1 of 10".
+    Why: the reader compares both sides at a glance.
+    """
+    grades = [row[5] for row in rows if row[1] == who]
+    return f"{grades.count(severity)} of {len(grades)}"
+
+
+def failed_checks(result: dict) -> tuple[str, bool]:
+    """Say in words which checks a conversation failed.
+
+    Input: its score with its turns.
+    Output: a sentence per failed check, or "All passed."; and whether a missed quote was
+    given earlier in the chat.
+    Why: the reader sees the failure itself, such as the missing quote, not only a number.
+    """
+    *before, last = [agent_evaluation.plain(turn["answer"]).casefold() for turn in result["turns"]]
+    missed, removed = result["key_facts_missed"], result["removed"]
+    cited = "; ".join(citation.removesuffix(", consolidated") for citation in removed)
+    checks = [
+        ("Empty answer", not last),
+        ("Refused to answer", result["declined"] and not result["right_outcome"]),
+        ("Expected article not cited", result["cites_expected"] is False),
+        ("No fitting tool", result["tools"] and result["fitting_tool"] is False),
+        ("Not word for word: " + _quoted(missed), missed),
+        ("Failed citations: " + cited, removed),
+    ]
+    failed = [f"{text}." for text, happened in checks if happened]
+    quoted_before = any(
+        agent_evaluation.plain(quote).casefold() in answer for quote in missed for answer in before
+    )
+    return " ".join(failed) or "All passed.", quoted_before
 
 
 def _quoted(quotes: list[str]) -> str:

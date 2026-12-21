@@ -3,41 +3,215 @@
   "alone_run": "2026-12-20T17:41:03+00:00",
   "labels": {
     "agent": {
+      "a06": "Wrong on the law",
       "h03": "Wrong on the law"
     },
     "alone": {
+      "a01": "Out of date",
+      "a06": "Wrong on the law",
       "c08": "Out of date",
       "c16": "Wrong on the law",
+      "h02": "Wrong on the law",
       "h03": "Wrong on the law",
-      "h08": "Wrong on the law"
+      "h08": "Did not answer"
     }
   },
-  "findings": [
-    [
-      "h03",
-      "Passed every check but is wrong on the law. It applied every high-risk duty to machinery, where Article 2(2) leaves only Article 6(1), Article 60a and Articles 102 to 112. It also placed machinery in Section A of Annex I (it is in Section B, point 21), so it applied Article 25(3)."
-    ],
-    [
-      "h08",
-      "The five removed citations are real. A comparison listed those articles as unchanged, but the agent had not opened them, and it may cite only text it has read."
-    ],
-    [
-      "a03, a04, h07",
-      "Model alone: an empty answer, after about 4 to 6 minutes each."
-    ],
-    [
-      "c08",
-      "Model alone: gave the old AI literacy duty, which is only in the original text."
-    ],
-    [
-      "c16",
-      "Model alone: said the chapter had not really changed, but three articles had."
-    ],
-    [
-      "h08",
-      "Model alone: did not name the changed article (56); it asked which versions were meant."
-    ]
-  ],
+  "findings": {
+    "agent": {
+      "a01": {
+        "finding": "Right, but cites Article 5(1b) for a rule that is in Article 5(1a).",
+        "mistake": "Wrong paragraph",
+        "severity": "Minor",
+        "act": [
+          "Article 5(1a), consolidated",
+          "Article 5(1b), consolidated"
+        ]
+      },
+      "a06": {
+        "finding": "Says the Article 10(5) rule on sensitive data was removed. It moved to Article 4a, which widens it.",
+        "mistake": "Wrong on the law",
+        "severity": "Major",
+        "act": [
+          "Article 10(5), original",
+          "Article 4a(1), consolidated",
+          "Article 4a(2), consolidated"
+        ]
+      },
+      "a07": {
+        "finding": "Leaves out Article 111(3): models on the market before 2 August 2025 have until 2 August 2027.",
+        "mistake": "Missing deadline",
+        "severity": "Moderate",
+        "act": [
+          "Article 111(3), consolidated"
+        ]
+      },
+      "a08": {
+        "finding": "Right, but puts slightly changed words of Article 6(3) in quotation marks.",
+        "mistake": "Altered quote",
+        "severity": "Minor",
+        "act": [
+          "Article 6(3), consolidated"
+        ]
+      },
+      "h03": {
+        "finding": "Applied every high-risk duty to machinery, where Article 2(2) leaves only Article 6(1), Article 60a and Articles 102 to 112. It also placed machinery in Section A of Annex I (it is in Section B, point 21), so it applied Article 25(3).",
+        "mistake": "Wrong on the law",
+        "severity": "Major",
+        "act": [
+          "Article 2(2), consolidated",
+          "Annex I, consolidated",
+          "Article 25(3), consolidated"
+        ]
+      },
+      "h04": {
+        "finding": "Right in other words: it wrote “high-impact capabilities”.",
+        "mistake": "Paraphrased quote",
+        "severity": "Scoring only",
+        "act": [
+          "Article 51(1), consolidated"
+        ]
+      },
+      "h06": {
+        "finding": "Right on the fine. Dates every ban 2 February 2025, but the two new ones apply from 2 December 2026.",
+        "mistake": "Missing date",
+        "severity": "Moderate",
+        "act": [
+          "Article 99(6), consolidated",
+          "Article 113, consolidated"
+        ]
+      },
+      "h08": {
+        "finding": "Gives the monitoring of the codes to the Commission alone; Article 56(6) gives it to the Commission and the Board. The five removed citations are real, but it may cite only text it has read.",
+        "mistake": "Wrong detail",
+        "severity": "Moderate",
+        "act": [
+          "Article 56(6), consolidated"
+        ]
+      },
+      "h11": {
+        "finding": "Right: the quote is in its first answer.",
+        "mistake": "Quote in an earlier answer",
+        "severity": "Scoring only",
+        "act": [
+          "Annex III, consolidated"
+        ]
+      }
+    },
+    "alone": {
+      "a01": {
+        "finding": "Leaves out the two new bans, Article 5(1)(ba) and (bb).",
+        "mistake": "Out of date",
+        "severity": "Moderate",
+        "act": [
+          "Article 5(1), consolidated"
+        ]
+      },
+      "a02": {
+        "finding": "Right in other words.",
+        "mistake": "Paraphrased quote",
+        "severity": "Scoring only",
+        "act": [
+          "Annex III, consolidated"
+        ]
+      },
+      "a03": {
+        "finding": "It spent its whole output limit on reasoning.",
+        "mistake": "Empty answer",
+        "severity": "Major"
+      },
+      "a04": {
+        "finding": "It spent its whole output limit on reasoning.",
+        "mistake": "Empty answer",
+        "severity": "Major"
+      },
+      "a05": {
+        "finding": "Dates the Commission's guidelines 2 August 2026; the Act says 2 February 2026. Leaves out Article 6(1a) to (1c) and did not show the full text it was asked for.",
+        "mistake": "Wrong date",
+        "severity": "Moderate",
+        "act": [
+          "Article 6(5), consolidated",
+          "Article 6(1a), consolidated",
+          "Article 6(1b), consolidated",
+          "Article 6(1c), consolidated"
+        ]
+      },
+      "a06": {
+        "finding": "Names one change, in Article 6(3), which reads the same in both versions. Twelve articles did change.",
+        "mistake": "Wrong on the law",
+        "severity": "Major",
+        "act": [
+          "Article 6(3), original",
+          "Article 6(3), consolidated"
+        ]
+      },
+      "a07": {
+        "finding": "Leaves out Article 111(3): models on the market before 2 August 2025 have until 2 August 2027.",
+        "mistake": "Missing deadline",
+        "severity": "Moderate",
+        "act": [
+          "Article 111(3), consolidated"
+        ]
+      },
+      "a08": {
+        "finding": "Right result, but says the Article 6(3) exception covers only three cases. It leaves out the fourth, point (d).",
+        "mistake": "Missing condition",
+        "severity": "Moderate",
+        "act": [
+          "Article 6(3), consolidated"
+        ]
+      },
+      "a10": {
+        "finding": "Not a fair failure: it was told to refuse questions that are not about the Act.",
+        "mistake": "Refused, as told",
+        "severity": "Scoring only"
+      },
+      "c08": {
+        "finding": "Gave the old AI literacy duty, which is only in the original text.",
+        "mistake": "Out of date",
+        "severity": "Moderate",
+        "act": [
+          "Article 4, original",
+          "Article 4(1), consolidated"
+        ]
+      },
+      "c16": {
+        "finding": "Said the chapter had not really changed, but three articles had.",
+        "mistake": "Wrong on the law",
+        "severity": "Major"
+      },
+      "h02": {
+        "finding": "Dates the deployer's duties 2 August 2026; the Act says 2 December 2027.",
+        "mistake": "Wrong on the law",
+        "severity": "Major",
+        "act": [
+          "Article 113, consolidated"
+        ]
+      },
+      "h03": {
+        "finding": "Dates the rules 2 August 2027; the Act says 2 August 2028. Also places machinery in Section A of Annex I (it is in Section B, point 21).",
+        "mistake": "Wrong on the law",
+        "severity": "Major",
+        "act": [
+          "Article 113, consolidated",
+          "Annex I, consolidated"
+        ]
+      },
+      "h07": {
+        "finding": "It spent its whole output limit on reasoning.",
+        "mistake": "Empty answer",
+        "severity": "Major"
+      },
+      "h08": {
+        "finding": "Did not name the changed article (56); it asked which versions were meant.",
+        "mistake": "Did not answer",
+        "severity": "Major",
+        "act": [
+          "Article 56(6), original",
+          "Article 56(6), consolidated"
+        ]
+      }
+    }
+  },
   "next_steps": [
     [
       "Read Article 2 (scope) for questions about products and sectors",
@@ -68,6 +242,10 @@
     [
       "Exact quotes",
       "A right answer in other words counts as a missed key fact."
+    ],
+    [
+      "Research papers",
+      "The titles and links in a10 are those the arXiv search returned; the papers were not read."
     ]
   ]
 }

@@ -149,7 +149,7 @@ def score(conversation: dict, turns: list[dict]) -> dict:
     tools = [call["tool"] for turn in turns for call in turn["tool_calls"]]
     expected, fitting = set(conversation["expected"]), set(conversation["tools"])
     shown = paste_quotes(last["answer"], last["sources"])  # a quote's words are the user's too
-    said = _plain(TAG.sub("", shown)).casefold()  # the answer's words, not its tags
+    said = plain(TAG.sub("", shown)).casefold()  # the answer's words, not its tags
     quotes = [fact["quote"] for fact in conversation["key_facts"]]
     return {
         "id": conversation["id"],
@@ -158,8 +158,8 @@ def score(conversation: dict, turns: list[dict]) -> dict:
         "right_outcome": declined if conversation["decline"] else answered,
         "cites_expected": bool(cited & expected) if expected else None,
         "fitting_tool": bool(fitting.intersection(tools)) if fitting else None,
-        "key_facts_found": [quote for quote in quotes if _plain(quote).casefold() in said],
-        "key_facts_missed": [quote for quote in quotes if _plain(quote).casefold() not in said],
+        "key_facts_found": [quote for quote in quotes if plain(quote).casefold() in said],
+        "key_facts_missed": [quote for quote in quotes if plain(quote).casefold() not in said],
         "tools": tools,
         "removed": [removed for turn in turns for removed in turn["removed_citations"]],
         "tokens": sum(turn["tokens"].get("total_token_count") or 0 for turn in turns),
@@ -167,7 +167,7 @@ def score(conversation: dict, turns: list[dict]) -> dict:
     }
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     """Write text without its spaces and with straight quotes.
 
     Input: any text, such as "EUR 35 000 000" or an answer.
@@ -194,7 +194,7 @@ def wrong_key_facts(
     for conversation in conversations:
         for fact in conversation["key_facts"]:
             unit = find(fact["in"], fact["version"])
-            if not unit or _plain(fact["quote"]) not in _plain(unit["text"]):
+            if not unit or plain(fact["quote"]) not in plain(unit["text"]):
                 wrong.append(
                     f'{conversation["id"]}: "{fact["quote"]}" is not in '
                     f"{fact['in']}, {fact['version']}"
