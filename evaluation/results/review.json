@@ -1,0 +1,73 @@
+{
+  "agent_run": "2026-12-21T09:31:34+00:00",
+  "alone_run": "2026-12-20T17:41:03+00:00",
+  "labels": {
+    "agent": {
+      "h03": "Wrong on the law"
+    },
+    "alone": {
+      "c08": "Out of date",
+      "c16": "Wrong on the law",
+      "h03": "Wrong on the law",
+      "h08": "Wrong on the law"
+    }
+  },
+  "findings": [
+    [
+      "h03",
+      "Passed every check but is wrong on the law. It applied every high-risk duty to machinery, where Article 2(2) leaves only Article 6(1), Article 60a and Articles 102 to 112. It also placed machinery in Section A of Annex I (it is in Section B, point 21), so it applied Article 25(3)."
+    ],
+    [
+      "h08",
+      "The five removed citations are real. A comparison listed those articles as unchanged, but the agent had not opened them, and it may cite only text it has read."
+    ],
+    [
+      "a03, a04, h07",
+      "Model alone: an empty answer, after about 4 to 6 minutes each."
+    ],
+    [
+      "c08",
+      "Model alone: gave the old AI literacy duty, which is only in the original text."
+    ],
+    [
+      "c16",
+      "Model alone: said the chapter had not really changed, but three articles had."
+    ],
+    [
+      "h08",
+      "Model alone: did not name the changed article (56); it asked which versions were meant."
+    ]
+  ],
+  "next_steps": [
+    [
+      "Read Article 2 (scope) for questions about products and sectors",
+      "h03"
+    ],
+    [
+      "Open the articles a comparison lists before citing them",
+      "h08"
+    ],
+    [
+      "Quote dates, amounts and defined terms word for word",
+      "The missed key facts"
+    ]
+  ],
+  "limits": [
+    [
+      "One run per question",
+      "The results show a direction, not an exact error rate. Over three runs, held-out key facts were 33, 32 and 33 of 37, and removed citations 9, 3 and 5."
+    ],
+    [
+      "Rules, not reasoning",
+      "The start dates in the answers were compared with Article 113, but not every answer was read in full, so other legal errors are possible."
+    ],
+    [
+      "Held-out questions",
+      "No setting was chosen on them, but two general citation fixes came from reading an earlier held-out run."
+    ],
+    [
+      "Exact quotes",
+      "A right answer in other words counts as a missed key fact."
+    ]
+  ]
+}
