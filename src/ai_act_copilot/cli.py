@@ -10,7 +10,7 @@ import uvicorn
 from agent_framework import SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
-from ai_act_copilot.config import NOTICE, VERSIONS
+from ai_act_copilot.config import NOTICE, VERSIONS, WEB_HOST
 from ai_act_copilot.evaluation import retrieval_evaluation
 from ai_act_copilot.evaluation.agent_evaluation import (
     BARE_RESULTS,
@@ -220,14 +220,15 @@ def web() -> None:
     Output: none; the chat is at http://127.0.0.1:8000. Exits with code 1 and a one-line
     message if no LLM key is set.
     Why: a chat page that looks like the chat apps people already use needs no training;
-    it listens on this computer only, because it has no login.
+    it listens on this computer only (WEB_HOST), because it has no login. In a container
+    WEB_HOST opens it to the host, which publishes it on its own 127.0.0.1 only.
     """
     try:
         client = chat_client()
     except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
         raise SystemExit(f"ai-act web: {error}") from None
     print(f"Open http://127.0.0.1:{WEB_PORT} in your browser. Stop with Ctrl-C.")
-    uvicorn.run(make_app(client), host="127.0.0.1", port=WEB_PORT, log_level="warning")
+    uvicorn.run(make_app(client), host=WEB_HOST, port=WEB_PORT, log_level="warning")
 
 
 def evaluate(bare: bool) -> None:

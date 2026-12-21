@@ -18,6 +18,8 @@ RERANK_MODEL = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "deepseek/deepseek-v4.1-flash-1214")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+# Where `ai-act web` listens: this computer only, unless a container must reach it from outside.
+WEB_HOST = os.getenv("WEB_HOST", "127.0.0.1")
 # Shown before any generated text, so the reader knows it comes from an AI system.
 NOTICE = "AI assistant for the EU AI Act. Answers are preliminary and not legal advice."
 
