@@ -117,6 +117,14 @@ ACT = {  # (citation, version) -> the unit lookup would return
         "citation": "Annex III, point 4",
         "text": "4. Employment: (a) recruitment; (b) promotion.",
     },
+    ("Article 5(1)(h)(i)", "consolidated"): {
+        "citation": "Article 5(1), point (h)",
+        "text": "(h) remote biometric identification, unless: (i) a search; (ii) a threat;",
+    },
+    ("Article 5(1)(h)(iv)", "consolidated"): {
+        "citation": "Article 5(1), point (h)",
+        "text": "(h) remote biometric identification, unless: (i) a search; (ii) a threat;",
+    },
 }
 
 
@@ -207,3 +215,15 @@ def test_a_point_cited_without_the_comma_before_it_is_kept_when_the_act_has_it()
     assert text == "High-risk [Annex III point 4(a), consolidated] but not."
     assert [unit["citation"] for unit in cited] == ["Annex III, point 4"]
     assert dropped == ["Annex III point 4(z), consolidated"]
+
+
+def test_a_sub_point_below_a_stored_point_is_kept_when_the_point_has_it():
+    reply = (
+        "Allowed [Article 5(1)(h)(i), consolidated] but not [Article 5(1)(h)(iv), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 5"}, find)
+
+    assert text == "Allowed [Article 5(1)(h)(i), consolidated] but not."
+    assert [unit["citation"] for unit in cited] == ["Article 5(1), point (h)"]
+    assert dropped == ["Article 5(1)(h)(iv), consolidated"]

@@ -167,10 +167,11 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
     labels are then checked against that unit's text, as for Part B answers. An article made
     of points, such as Article 16, is often cited as "Article 16(a)"; when no paragraph has
     that label, the citation is read as "Article 16, point (a)", but only a stored point
-    counts then, never the whole article lookup falls back to. A point that lookup returns
-    exactly, such as "Article 5(1), point (c)" for "Article 5(1)(c)", is kept as it is. A
-    missing comma before "point" is put back first: it changes how the citation is written,
-    not which provision it names.
+    counts then, never the whole article lookup falls back to. Points are also compared
+    written short, so "Article 5(1)(c)" matches the stored "Article 5(1), point (c)", and a
+    sub-point below a stored point, such as "Article 5(1)(h)(i)", is kept when its label is
+    in that point's text. A missing comma before "point" is put back first: it changes how
+    the citation is written, not which provision it names.
     """
     tail = VERSION_TAIL.search(cited)
     name = UNIT_NAME.match(cited)
@@ -184,8 +185,10 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
             continue
         if all(units):
             unit = units[-1] | {"version": ", ".join(versions)}
-            exact = _short(unit["citation"]) == _short(reading)  # "5(1), point (c)" = "5(1)(c)"
-            return unit if exact or cited_source(reading + tail[0], [unit]) is not None else None
+            short = unit | {"citation": _short(unit["citation"])}  # "5(1), point (h)" = "5(1)(h)"
+            kept = cited_source(reading + tail[0], [unit]) is not None
+            kept = kept or cited_source(_short(reading) + tail[0], [short]) is not None
+            return unit if kept else None
     return None
 
 
