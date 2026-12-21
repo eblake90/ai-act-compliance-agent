@@ -227,7 +227,11 @@ def evaluation(monkeypatch):
     monkeypatch.setattr(cli, "chat_client", lambda: "client")
     monkeypatch.setattr(cli, "open_agent", fake_open_agent)
     monkeypatch.setattr(cli, "bare_agent", lambda client: "bare")
-    monkeypatch.setattr(cli, "load_conversations", lambda: ["conversation"])
+    monkeypatch.setattr(
+        cli,
+        "load_conversations",
+        lambda path: used.setdefault("questions", []).append(path) or ["conversation"],
+    )
     monkeypatch.setattr(cli, "run", fake_run)
     monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
     return used
@@ -240,13 +244,18 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
     assert out[0].startswith("a09 tune  declined right | cites expected -   | fitting tool -")
     assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
     assert out[1].startswith("tune: conversations 1, right outcome 1")
-    assert evaluation == {"agent": "agent", "talk": None, "path": cli.RESULTS}
+    assert evaluation == {
+        "questions": [cli.QUESTIONS, cli.HARD_QUESTIONS],
+        "agent": "agent",
+        "talk": None,
+        "path": cli.RESULTS,
+    }
 
 
 def test_eval_bare_scores_the_model_alone_and_saves_apart(evaluation):
     cli.main(["eval", "--bare"])
 
-    assert evaluation == {"agent": "bare", "talk": cli.hold_bare, "path": cli.BARE_RESULTS}
+    assert evaluation["talk"] == cli.hold_bare and evaluation["path"] == cli.BARE_RESULTS
 
 
 def test_commands_stop_when_no_index_is_found(monkeypatch, tmp_path):

@@ -8,6 +8,7 @@ from mcp import Client
 
 from ai_act_copilot.audit_log import connect
 from ai_act_copilot.evaluation.agent_evaluation import (
+    HARD_QUESTIONS,
     bare_agent,
     hold_bare,
     load_conversations,
@@ -50,22 +51,40 @@ def turn(answer, sources=(), tools=(), removed=(), tokens=100, seconds=1.0):
     }
 
 
-def test_question_set_meets_the_brief_and_names_only_real_tools():
-    conversations = load_conversations()
+def listed_tools():
+    """The names of the tools the MCP server lists."""
 
     async def listed():
         async with Client(server) as client:
             return {tool.name for tool in (await client.list_tools()).tools}
 
-    tools = asyncio.run(listed())
-    assert len(conversations) >= 15
-    assert sum(c["decline"] for c in conversations) >= 3
+    return asyncio.run(listed())
+
+
+def well_formed(conversations, tools):
+    """Check ids, messages, tools and expected units; a decline expects no article."""
     assert len({c["id"] for c in conversations}) == len(conversations)
-    assert {c["half"] for c in conversations} == {"tune", "check"}
     for c in conversations:
         assert c["messages"] and set(c["tools"]) <= tools
         assert all(UNIT_NAME.fullmatch(name) for name in c["expected"])
         assert not (c["decline"] and c["expected"])
+
+
+def test_question_set_meets_the_brief_and_names_only_real_tools():
+    conversations = load_conversations()
+
+    assert len(conversations) >= 15
+    assert sum(c["decline"] for c in conversations) >= 3
+    assert {c["half"] for c in conversations} == {"tune", "check"}
+    well_formed(conversations, listed_tools())
+
+
+def test_hard_set_is_its_own_check_set():
+    hard = load_conversations(HARD_QUESTIONS)
+
+    assert {c["half"] for c in hard} == {"hard"}
+    assert not {c["id"] for c in hard} & {c["id"] for c in load_conversations()}
+    well_formed(hard, listed_tools())
 
 
 def test_last_answer_is_scored_on_outcome_sources_and_tools():

@@ -13,6 +13,8 @@ from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_a
 from ai_act_copilot.config import NOTICE, VERSIONS
 from ai_act_copilot.evaluation.agent_evaluation import (
     BARE_RESULTS,
+    HARD_QUESTIONS,
+    QUESTIONS,
     RESULTS,
     bare_agent,
     hold_bare,
@@ -228,17 +230,19 @@ def evaluate(bare: bool) -> None:
     """Hold every evaluation conversation, print a line for each, then the counts per half.
 
     Input: whether to score the bare chat model (no tools) instead of the agent.
-    Output: none; prints one line per conversation as it finishes and a summary per half,
-    and saves every answer with its score to data/eval/. Exits with code 1 and a one-line
-    message if no LLM key is set.
+    Output: none; prints one line per conversation as it finishes and a summary per half
+    (tune, check and hard), and saves every answer with its score to data/eval/. Exits with
+    code 1 and a one-line message if no LLM key is set.
     Why: one command gives the agent's numbers, and with --bare the same model's numbers
-    without the tools, for the evaluation report.
+    without the tools, for the evaluation report. The hard set aims at the agent's weak
+    spots; it has its own half, so its counts never mix with the others.
     """
     try:
         client = chat_client()
     except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
         raise SystemExit(f"ai-act eval: {error}") from None
-    results, turns = asyncio.run(_evaluate(client, load_conversations(), bare))
+    conversations = load_conversations(QUESTIONS) + load_conversations(HARD_QUESTIONS)
+    results, turns = asyncio.run(_evaluate(client, conversations, bare))
     for half, counts in summarise(results).items():
         print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
     save(results, turns, BARE_RESULTS if bare else RESULTS)

@@ -15,6 +15,7 @@ from ai_act_copilot.rag.answer import DECLINE
 from ai_act_copilot.rag.citations import UNIT_NAME, check_against_act
 
 QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
+HARD_QUESTIONS = Path("evaluation/test_questions/hard_questions.json")  # check only, never tuned on
 RESULTS = Path("data/eval/agent_results.json")  # git-ignored: full answers, for reading failures
 BARE_RESULTS = Path("data/eval/bare_results.json")
 BARE_INSTRUCTIONS = f"""\
