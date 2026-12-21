@@ -11,6 +11,16 @@ from agent_framework import SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
 from ai_act_copilot.config import NOTICE, VERSIONS
+from ai_act_copilot.evaluation.agent_evaluation import (
+    BARE_RESULTS,
+    RESULTS,
+    bare_agent,
+    hold_bare,
+    load_conversations,
+    run,
+    save,
+    summarise,
+)
 from ai_act_copilot.ingestion.index import run_ingestion
 from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
@@ -45,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("serve", help="run the MCP server on stdin and stdout")
     commands.add_parser("chat", help="talk to the compliance agent")
     commands.add_parser("web", help="talk to the compliance agent in the browser")
+    eval_parser = commands.add_parser("eval", help="score the agent on the evaluation set")
+    eval_parser.add_argument("--bare", action="store_true", help="score the chat model alone")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -64,6 +76,8 @@ def main(argv: list[str] | None = None) -> None:
             chat()
         elif args.command == "web":
             web()
+        elif args.command == "eval":
+            evaluate(args.bare)
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
@@ -206,6 +220,65 @@ def web() -> None:
         raise SystemExit(f"ai-act web: {error}") from None
     print(f"Open http://127.0.0.1:{WEB_PORT} in your browser. Stop with Ctrl-C.")
     uvicorn.run(make_app(client), host="127.0.0.1", port=WEB_PORT, log_level="warning")
+
+
+def evaluate(bare: bool) -> None:
+    """Hold every evaluation conversation, print a line for each, then the counts per half.
+
+    Input: whether to score the bare chat model (no tools) instead of the agent.
+    Output: none; prints one line per conversation as it finishes and a summary per half,
+    and saves every answer with its score to data/eval/. Exits with code 1 and a one-line
+    message if no LLM key is set.
+    Why: one command gives the agent's numbers, and with --bare the same model's numbers
+    without the tools, for the evaluation report.
+    """
+    try:
+        client = chat_client()
+    except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
+        raise SystemExit(f"ai-act eval: {error}") from None
+    results, turns = asyncio.run(_evaluate(client, load_conversations(), bare))
+    for half, counts in summarise(results).items():
+        print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
+    save(results, turns, BARE_RESULTS if bare else RESULTS)
+
+
+async def _evaluate(
+    client: SupportsChatGetResponse, conversations: list[dict], bare: bool
+) -> tuple[list[dict], list[list[dict]]]:
+    """Run the conversations through the agent, or through the bare model.
+
+    Input: the chat model's client, the conversations and whether to use the bare model.
+    Output: the scores and each conversation's turns.
+    Why: the agent needs the MCP server running for the whole run; the bare model needs none.
+    """
+    if bare:
+        return await run(bare_agent(client), conversations, show_result, talk=hold_bare)
+    async with open_agent(client) as agent:
+        return await run(agent, conversations, show_result)
+
+
+def show_result(result: dict) -> None:
+    """Print one conversation's score on one line.
+
+    Input: a score from agent_evaluation.score.
+    Output: none; prints id, half, outcome, the two source and tool checks ("-" when not
+    expected), tool calls, removed citations, seconds and tokens.
+    Why: a long run shows progress, and a failed check is visible at once.
+    """
+
+    def mark(check: bool | None) -> str:
+        """Write a check as yes, no or "-" when it does not apply."""
+        return "-" if check is None else ("yes" if check else "no")
+
+    outcome = "declined" if result["declined"] else "answered"
+    print(
+        f"{result['id']} {result['half']:5} {outcome:8} "
+        f"{'right' if result['right_outcome'] else 'WRONG':5} | "
+        f"cites expected {mark(result['cites_expected']):3} | "
+        f"fitting tool {mark(result['fitting_tool']):3} | "
+        f"{len(result['tools'])} tool calls | {len(result['removed'])} removed | "
+        f"{result['seconds']} s | {result['tokens']} tokens"
+    )
 
 
 def preview(text: str, lines: int = PREVIEW_LINES) -> str:

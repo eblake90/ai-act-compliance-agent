@@ -187,3 +187,56 @@ def test_chat_without_a_key_exits_with_the_message_and_no_traceback(monkeypatch)
 
     with pytest.raises(SystemExit, match="ai-act chat: LLM_API_KEY is not set"):
         cli.chat(reader())
+
+
+SCORE = {
+    "id": "a09",
+    "half": "tune",
+    "declined": True,
+    "right_outcome": True,
+    "cites_expected": None,
+    "fitting_tool": None,
+    "tools": [],
+    "removed": [],
+    "tokens": 120,
+    "seconds": 1.5,
+}
+
+
+@pytest.fixture
+def evaluation(monkeypatch):
+    """Stand in for the model, the agent, the run and the save; record what was used."""
+    used = {}
+
+    @contextlib.asynccontextmanager
+    async def fake_open_agent(client):
+        yield "agent"
+
+    async def fake_run(agent, conversations, show, talk=None):
+        used["agent"], used["talk"] = agent, talk
+        show(SCORE)
+        return [SCORE], [["turns"]]
+
+    monkeypatch.setattr(cli, "chat_client", lambda: "client")
+    monkeypatch.setattr(cli, "open_agent", fake_open_agent)
+    monkeypatch.setattr(cli, "bare_agent", lambda client: "bare")
+    monkeypatch.setattr(cli, "load_conversations", lambda: ["conversation"])
+    monkeypatch.setattr(cli, "run", fake_run)
+    monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
+    return used
+
+
+def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, capsys):
+    cli.main(["eval"])
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("a09 tune  declined right | cites expected -   | fitting tool -")
+    assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
+    assert out[1].startswith("tune: conversations 1, right outcome 1")
+    assert evaluation == {"agent": "agent", "talk": None, "path": cli.RESULTS}
+
+
+def test_eval_bare_scores_the_model_alone_and_saves_apart(evaluation):
+    cli.main(["eval", "--bare"])
+
+    assert evaluation == {"agent": "bare", "talk": cli.hold_bare, "path": cli.BARE_RESULTS}
