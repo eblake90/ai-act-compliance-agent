@@ -1,6 +1,7 @@
 """Measure the agent on whole conversations: does it answer or decline, cite and choose well."""
 
 import json
+import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from time import perf_counter
@@ -19,6 +20,8 @@ You answer questions on the EU Artificial Intelligence Act, Regulation (EU) 2024
 your own knowledge. After each statement, cite the provision it rests on in square brackets \
 with its version, such as [Article 6(1), consolidated]. If a question is not about the AI \
 Act, reply with exactly this sentence: {DECLINE}"""
+# a bracket holding several citations, as in "[Article 6(2), consolidated; Annex III, ...]"
+SEVERAL = re.compile(r"\[([^\[\]]*;[^\[\]]*)\]")
 
 
 def load_conversations(path: Path = QUESTIONS) -> list[dict]:
@@ -65,14 +68,16 @@ async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
     calls, tokens and seconds.
     Why: the baseline is scored by the same rules as the agent; its citations are only
     looked up, not removed, to count how often a model from memory cites a provision that
-    does not exist.
+    does not exist. Its instructions do not ask for one citation per bracket, so a bracket
+    listing several is read as one bracket each.
     """
     session, turns = agent.create_session(), []
     for message in conversation["messages"]:
         start = perf_counter()
         reply = await agent.run(message, session=session)
         text = reply.text.strip()
-        _, sources, missing = check_against_act(text, set(UNIT_NAME.findall(text)))
+        each = _one_per_bracket(text)
+        _, sources, missing = check_against_act(each, set(UNIT_NAME.findall(each)))
         turns.append(
             {
                 "answer": text,
@@ -86,18 +91,33 @@ async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
     return turns
 
 
+def _one_per_bracket(text: str) -> str:
+    """Split every bracket that lists several citations into one bracket per citation.
+
+    Input: an answer, such as "High-risk [Article 6(2), consolidated; Annex III, consolidated]."
+    Output: the same answer with "[Article 6(2), consolidated] [Annex III, consolidated]".
+    Why: the bare model is told only to cite in brackets, and a list in one bracket names
+    real provisions; only a citation the Act lacks should count against it.
+    """
+    return SEVERAL.sub(
+        lambda match: " ".join(f"[{part.strip()}]" for part in match[1].split(";")), text
+    )
+
+
 def score(conversation: dict, turns: list[dict]) -> dict:
     """Check the last answer of one conversation by rule.
 
     Input: the conversation and its turns.
-    Output: id, half, declined, right_outcome, cites_expected (None when nothing is
-    expected), fitting_tool (None when no tool is expected), the tools called in order, the
-    removed citations, and the tokens and seconds of all turns.
+    Output: id, half, declined, right_outcome (an empty answer is never right),
+    cites_expected (None when nothing is expected), fitting_tool (None when no tool is
+    expected), the tools called in order, the removed citations, and the tokens and seconds
+    of all turns.
     Why: each check is a fact read from the turns, so a failure points to its cause in the
     trace; a rule cannot judge whether an answer states the law correctly, so none tries.
     """
     last = turns[-1]
     declined = DECLINE in last["answer"]
+    answered = bool(last["answer"].strip()) and not declined
     cited = {UNIT_NAME.match(source["citation"])[0] for source in last["sources"]}
     tools = [call["tool"] for turn in turns for call in turn["tool_calls"]]
     expected, fitting = set(conversation["expected"]), set(conversation["tools"])
@@ -105,7 +125,7 @@ def score(conversation: dict, turns: list[dict]) -> dict:
         "id": conversation["id"],
         "half": conversation["half"],
         "declined": declined,
-        "right_outcome": declined == conversation["decline"],
+        "right_outcome": declined if conversation["decline"] else answered,
         "cites_expected": bool(cited & expected) if expected else None,
         "fitting_tool": bool(fitting.intersection(tools)) if fitting else None,
         "tools": tools,

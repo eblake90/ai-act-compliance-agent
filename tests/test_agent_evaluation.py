@@ -88,6 +88,11 @@ def test_decline_is_right_only_when_expected():
     assert score(TAX, [turn(DECLINE)])["cites_expected"] is None
 
 
+def test_an_empty_answer_is_never_the_right_outcome():
+    assert score(CREDIT, [turn("")])["right_outcome"] is False
+    assert score(TAX, [turn("")])["right_outcome"] is False
+
+
 def test_answer_citing_another_article_does_not_count():
     result = score(CREDIT, [turn("High-risk.", ["Article 26(1)"], ["search_ai_act"])])
 
@@ -172,3 +177,16 @@ def test_bare_model_is_scored_by_the_same_rules_with_its_citations_looked_up(act
     assert credit["cites_expected"] is False  # the second, last answer cites nothing
     assert credit["removed"] == ["Article 52(1), consolidated"]
     assert tax["right_outcome"] is True
+
+
+def test_bare_model_brackets_listing_several_citations_are_read_one_by_one(act):
+    model = ScriptedModel(
+        "High-risk [Annex III, point 5(b), consolidated; Article 52(1), consolidated].",
+        "Still high-risk.",
+    )
+
+    _, turns = asyncio.run(run(bare_agent(model), [CREDIT], talk=hold_bare))
+
+    first = turns[0][0]
+    assert [source["citation"] for source in first["sources"]] == ["Annex III, point 5"]
+    assert first["removed_citations"] == ["Article 52(1), consolidated"]
