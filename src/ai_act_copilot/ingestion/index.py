@@ -92,6 +92,39 @@ def open_collection() -> Collection:
     return client.get_or_create_collection(COLLECTION)
 
 
+def missing_index() -> str | None:
+    """Say why the index cannot be read, or nothing when it is there and filled.
+
+    Input: none; the path comes from config.
+    Output: a short message naming the folder looked in, or None if the index holds chunks.
+    Why: data/index is relative to the folder a command starts in. Started anywhere else,
+    opening it would quietly create a new, empty index there, and every search would then
+    fail with an unclear error. An empty index left behind by such a start is caught too.
+    """
+    if not (INDEX_DIR / "chroma.sqlite3").exists():
+        found = "no index"
+    elif not open_collection().count():
+        found = "an empty index"
+    else:
+        return None
+    return (
+        f"{found} at {INDEX_DIR.resolve()}. "
+        "Run ai-act ingest, or start ai-act from the project folder."
+    )
+
+
+def read_collection() -> Collection:
+    """Open the collection for reading, refusing when there is no index.
+
+    Input: none.
+    Output: the "ai_act" collection in data/index.
+    Why: search and lookup only read; they must never create an empty index by accident.
+    """
+    if problem := missing_index():
+        raise RuntimeError(problem)
+    return open_collection()
+
+
 def embedding_model() -> FastEmbedEmbedding:
     """Load the local embedding model named in config.
 

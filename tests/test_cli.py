@@ -4,6 +4,13 @@ from collections import Counter
 import pytest
 
 from ai_act_copilot import cli
+from ai_act_copilot.ingestion import index
+
+
+@pytest.fixture(autouse=True)
+def index_present(monkeypatch):
+    """Let commands run without a real index; the guard has its own test."""
+    monkeypatch.setattr(cli, "missing_index", lambda: None)
 
 
 def test_ingest_prints_chunk_counts_per_version(monkeypatch, capsys):
@@ -240,3 +247,12 @@ def test_eval_bare_scores_the_model_alone_and_saves_apart(evaluation):
     cli.main(["eval", "--bare"])
 
     assert evaluation == {"agent": "bare", "talk": cli.hold_bare, "path": cli.BARE_RESULTS}
+
+
+def test_commands_stop_when_no_index_is_found(monkeypatch, tmp_path):
+    monkeypatch.setattr(index, "INDEX_DIR", tmp_path / "data" / "index")
+    monkeypatch.setattr(cli, "missing_index", index.missing_index)
+
+    with pytest.raises(SystemExit, match="ai-act web: no index at .*ai-act ingest"):
+        cli.main(["web"])
+    assert not (tmp_path / "data").exists()

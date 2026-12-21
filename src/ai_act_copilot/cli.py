@@ -21,7 +21,7 @@ from ai_act_copilot.evaluation.agent_evaluation import (
     save,
     summarise,
 )
-from ai_act_copilot.ingestion.index import run_ingestion
+from ai_act_copilot.ingestion.index import missing_index, run_ingestion
 from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
 from ai_act_copilot.rag.answer import answer
@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> None:
     # the chat marks a failed tool call itself and the audit log keeps its error; the framework
     # would also log each one, in the middle of the conversation
     logging.getLogger("agent_framework").setLevel(logging.CRITICAL)
+    if args.command != "ingest" and (problem := missing_index()):
+        raise SystemExit(f"ai-act {args.command}: {problem}")
     try:
         if args.command == "ingest":
             ingest()

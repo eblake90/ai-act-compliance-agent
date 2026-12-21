@@ -9,7 +9,7 @@ from llama_index.core.schema import BaseNode, QueryBundle
 from llama_index.core.vector_stores import MetadataFilter, MetadataFilters
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
-from ai_act_copilot.ingestion.index import embedding_model, open_collection
+from ai_act_copilot.ingestion.index import embedding_model, read_collection
 
 # bge models are trained to match a short question, written with this instruction in front,
 # to the longer passage that answers it; the chunks themselves are embedded without it.
@@ -36,7 +36,7 @@ def default_index() -> VectorStoreIndex:
     Output: the index over data/index with the configured embedding model.
     Why: loading the model takes about a second, too slow to repeat for every question.
     """
-    return vector_index(open_collection(), embedding_model())
+    return vector_index(read_collection(), embedding_model())
 
 
 def meaning_search(
