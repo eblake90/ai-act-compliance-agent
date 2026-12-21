@@ -10,6 +10,7 @@ from ai_act_copilot.audit_log import connect
 from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.evaluation.agent_evaluation import (
     HARD_QUESTIONS,
+    SAMPLE_QUESTIONS,
     bare_agent,
     hold_bare,
     load_conversations,
@@ -86,19 +87,21 @@ def well_formed(conversations, tools):
 
 
 def test_question_set_meets_the_brief_and_names_only_real_tools():
-    conversations = load_conversations()
+    brief = load_conversations(SAMPLE_QUESTIONS)
+    ours = load_conversations()
 
-    assert len(conversations) >= 15
-    assert sum(c["decline"] for c in conversations) >= 3
-    assert {c["half"] for c in conversations} == {"tune", "check"}
-    well_formed(conversations, listed_tools())
+    assert len(brief) == 10 and {c["half"] for c in brief} == {"tune"}
+    assert {c["half"] for c in ours} == {"check"}
+    assert len(ours) >= 15 and sum(c["decline"] for c in ours) >= 3
+    well_formed(brief + ours, listed_tools())
 
 
 def test_hard_set_is_its_own_check_set():
     hard = load_conversations(HARD_QUESTIONS)
 
     assert {c["half"] for c in hard} == {"hard"}
-    assert not {c["id"] for c in hard} & {c["id"] for c in load_conversations()}
+    others = load_conversations(SAMPLE_QUESTIONS) + load_conversations()
+    assert not {c["id"] for c in hard} & {c["id"] for c in others}
     well_formed(hard, listed_tools())
 
 

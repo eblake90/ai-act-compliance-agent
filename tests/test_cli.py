@@ -253,7 +253,7 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
     assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
     assert out[1].startswith("tune: conversations 1, right outcome 1")
     assert evaluation == {
-        "questions": [cli.QUESTIONS, cli.HARD_QUESTIONS],
+        "questions": [cli.SAMPLE_QUESTIONS, cli.QUESTIONS, cli.HARD_QUESTIONS],
         "agent": "agent",
         "talk": None,
         "path": cli.RESULTS,

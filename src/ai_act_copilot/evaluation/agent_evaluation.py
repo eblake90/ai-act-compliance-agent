@@ -15,6 +15,7 @@ from ai_act_copilot.rag.answer import DECLINE
 from ai_act_copilot.rag.citations import TAG, UNIT_NAME, check_against_act, paste_quotes
 from ai_act_copilot.rag.lookup import lookup
 
+SAMPLE_QUESTIONS = Path("evaluation/test_questions/sample_questions.json")  # the brief's ten
 QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
 HARD_QUESTIONS = Path("evaluation/test_questions/hard_questions.json")  # check only, never tuned on
 RESULTS = Path("data/eval/agent_results.json")  # git-ignored: full answers, for reading failures

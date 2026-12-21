@@ -17,6 +17,7 @@ from ai_act_copilot.evaluation.agent_evaluation import (
     HARD_QUESTIONS,
     QUESTIONS,
     RESULTS,
+    SAMPLE_QUESTIONS,
     bare_agent,
     hold_bare,
     load_conversations,
@@ -251,7 +252,8 @@ def evaluate(bare: bool) -> None:
     print("Retrieval: search alone, no model")
     retrieval_evaluation.main()
     print("\nThe model alone" if bare else "\nThe agent")
-    conversations = load_conversations(QUESTIONS) + load_conversations(HARD_QUESTIONS)
+    paths = (SAMPLE_QUESTIONS, QUESTIONS, HARD_QUESTIONS)
+    conversations = [c for path in paths for c in load_conversations(path)]
     wrong = wrong_key_facts(conversations)
     if wrong:
         raise SystemExit("ai-act eval: key facts not in the Act:\n" + "\n".join(wrong))
