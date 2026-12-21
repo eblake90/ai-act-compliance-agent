@@ -41,7 +41,14 @@
   }
   .new:hover, .chat-link:hover { background: var(--user); }
   .label { color: var(--muted); font-size: 12px; padding: 16px 10px 6px; }
-  #chats { overflow-y: auto; flex: 1; }
+  #lists { overflow-y: auto; flex: 1; }
+  #runs summary { padding: 16px 10px 6px; font-size: 12px; }
+  .chat-link.wrong::after { content: " ✗"; color: var(--bad); }
+  .chat-link.wrong { color: var(--bad); }
+  .score {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+    padding: 8px 14px; font-size: 14px; color: var(--muted);
+  }
   .chat-link {
     display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px;
     background: transparent; cursor: pointer; text-align: left; font-size: 14px;
@@ -117,6 +124,7 @@
   @keyframes dots { 50% { opacity: .3; } }
 
   /* composer */
+  .composer[hidden] { display: none; }
   .composer { max-width: 760px; width: 100%; margin: 0 auto; padding: 0 20px 10px; }
   .box {
     display: flex; align-items: flex-end; gap: 8px; background: var(--panel);
@@ -140,8 +148,11 @@
 <aside>
   <div class="brand"><span class="mark">§</span>AI Act Copilot</div>
   <button class="new" id="new">＋ New chat</button>
-  <div class="label">Chats</div>
-  <div id="chats"></div>
+  <div id="lists">
+    <div class="label">Chats</div>
+    <div id="chats"></div>
+    <div id="runs"></div>
+  </div>
   <div class="theme" id="theme" title="Appearance">
     <button data-choice="system">System</button>
     <button data-choice="light">Light</button>
@@ -169,6 +180,8 @@ const IDEAS = [
   "When do the rules for general-purpose AI models apply?",
 ];
 let chats = [];
+let runs = {};  // the evaluation's conversations, read only: {"agent": [...], "alone": [...]}
+const RUNS = {agent: "Evaluation: the agent", alone: "Evaluation: the model alone"};
 let current = null;
 const log = document.getElementById("log");
 const input = document.getElementById("input");
@@ -319,7 +332,8 @@ function showTurn(body, calls, turn) {
   });
   if (turn.sources.length) {
     const sources = element("details", "sources");
-    sources.append(element("summary", "", `Sources (${turn.sources.length})`));
+    const name = current && current.run === "alone" ? "Looked up afterwards, not seen by the model" : "Sources";
+    sources.append(element("summary", "", `${name} (${turn.sources.length})`));
     for (const source of turn.sources) {
       const card = element("div", "source");
       card.append(element("strong", "", `${source.citation}, ${source.version}`));
@@ -335,9 +349,11 @@ function showTurn(body, calls, turn) {
     }
     body.append(sources);
   }
+  if (!turn.answer.trim()) body.append(element("p", "removed", "The model sent an empty answer."));
   if (turn.removed_citations.length) {
-    body.append(element("div", "removed",
-      "Removed (no tool showed it, or the Act does not hold it): " + turn.removed_citations.map((c) => `[${c}]`).join(" ")));
+    const why = current && current.run === "alone"
+      ? "Not found in the Act: " : "Removed (no tool showed it, or the Act does not hold it): ";
+    body.append(element("div", "removed", why + turn.removed_citations.map((c) => `[${c}]`).join(" ")));
   }
 }
 
@@ -347,6 +363,7 @@ function updateSend() {
 
 function render() {
   updateSend();
+  document.querySelector(".composer").hidden = Boolean(current && current.run);
   if (!current) return showEmpty();
   if (!current.items.length && !current.pending) {
     if (!chats.includes(current)) return showEmpty();
@@ -355,6 +372,7 @@ function render() {
     return;
   }
   log.replaceChildren();
+  if (current.score) log.append(scoreLine(current.score));
   for (const item of current.items) {
     if (item.user) showUser(item.user);
     else if (item.error) botRow().append(element("p", "removed", item.error));
@@ -366,7 +384,19 @@ function render() {
     current.pending.calls.forEach((call) => live.append(stepLine(call)));
     body.append(live, element("div", "working", "Reading the Act"));
   }
-  scrollDown();
+  if (current.run) document.getElementById("scroll").scrollTop = 0;  // read from the question down
+  else scrollDown();
+}
+
+// What the evaluation's code found in this conversation's last answer.
+function scoreLine(score) {
+  const facts = score.key_facts_found.length + score.key_facts_missed.length;
+  const parts = [`${score.id}, checked by code: outcome ${score.right_outcome ? "right" : "wrong"}`];
+  if (score.cites_expected !== null) parts.push(`expected article ${score.cites_expected ? "cited" : "not cited"}`);
+  if (facts) parts.push(`key facts ${score.key_facts_found.length} of ${facts}`);
+  if (score.key_facts_missed.length) parts.push("missed " + score.key_facts_missed.map((f) => `“${f}”`).join(", "));
+  parts.push(`${score.seconds.toFixed(1)} s`);
+  return element("div", "score", parts.join(" · "));
 }
 
 function renderChats() {
@@ -377,6 +407,28 @@ function renderChats() {
     const link = element("button", "chat-link" + state, chat.title);
     link.onclick = () => openChat(chat);
     list.append(link);
+  }
+  document.querySelectorAll("#runs .chat-link").forEach((link) => {
+    link.classList.toggle("active", Boolean(current) && link.dataset.id === current.id);
+  });
+}
+
+// The saved evaluation runs, one folded group each, below the chats.
+function renderRuns() {
+  const groups = document.getElementById("runs");
+  groups.replaceChildren();
+  for (const [run, name] of Object.entries(RUNS)) {
+    if (!runs[run] || !runs[run].length) continue;
+    const group = element("details");
+    group.open = runs[run].some((chat) => "#" + chat.id === location.hash);
+    group.append(element("summary", "", name));
+    for (const chat of runs[run]) {
+      const link = element("button", "chat-link" + (chat.right ? "" : " wrong"), chat.title);
+      link.dataset.id = chat.id; link.title = chat.title;
+      link.onclick = () => openChat(chat);
+      group.append(link);
+    }
+    groups.append(group);
   }
 }
 
@@ -397,8 +449,10 @@ function savedItems(chat, turns) {
 // or closed), fetch it again every 2 seconds until the answer is there.
 async function fetchChat(chat) {
   try {
-    const response = await fetch("/chats/" + encodeURIComponent(chat.id));
-    savedItems(chat, await response.json());
+    const response = await fetch(chat.run ? "/" + chat.id : "/chats/" + encodeURIComponent(chat.id));
+    const saved = await response.json();
+    if (chat.run) chat.score = saved.score;
+    savedItems(chat, chat.run ? saved.turns : saved);
   } catch (error) {
     chat.items = [{error: "This chat could not be opened. Is ai-act web still running?"}];
     chat.pending = null;
@@ -426,14 +480,23 @@ async function loadChats() {
   } catch (error) {
     chats = [];
   }
+  try {
+    runs = await (await fetch("/evaluation")).json();
+    for (const run of Object.keys(RUNS)) {
+      runs[run] = runs[run].map((chat) => ({...chat, id: `evaluation/${run}/${chat.id}`, run, items: null, pending: null}));
+    }
+  } catch (error) {
+    runs = {};
+  }
   renderChats();
-  const open = chats.find((chat) => "#" + chat.id === location.hash);
+  renderRuns();
+  const open = [...chats, ...Object.values(runs).flat()].find((chat) => "#" + chat.id === location.hash);
   if (open) openChat(open);
 }
 
 async function ask(text) {
   text = text.trim();
-  if (!text || (current && (current.pending || !current.items))) return;
+  if (!text || (current && (current.run || current.pending || !current.items))) return;
   if (!current) {
     current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: [], pending: null};
     chats.unshift(current);

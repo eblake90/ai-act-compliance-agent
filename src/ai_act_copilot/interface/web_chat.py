@@ -16,6 +16,7 @@ from starlette.routing import Route
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
 from ai_act_copilot.audit_log import log_web_chat, session_turns, web_chats
 from ai_act_copilot.config import NOTICE
+from ai_act_copilot.evaluation import agent_evaluation
 
 PAGE = Path(__file__).with_name("chat_page.html")
 TITLE_LENGTH = 40  # characters of the first message that name a chat in the list
@@ -27,8 +28,9 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
 
     Input: the chat model's client (the configured one if None) and an MCP client to use
     instead of starting `ai-act serve` (for tests).
-    Output: a Starlette app with the page at "/", the chat at "/chat", and the saved chats
-    at "/chats" and "/chats/{chat}".
+    Output: a Starlette app with the page at "/", the chat at "/chat", the saved chats at
+    "/chats" and "/chats/{chat}", and the evaluation's conversations at "/evaluation" and
+    "/evaluation/{run}/{id}".
     Why: one agent, so one MCP server, serves every chat; each chat keeps its own
     conversation, so follow-ups work per browser chat, and chats answer side by side.
     """
@@ -49,6 +51,8 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
             Route("/chat", reply, methods=["POST"]),
             Route("/chats", chat_list),
             Route("/chats/{chat}", saved_chat),
+            Route("/evaluation", evaluation_list),
+            Route("/evaluation/{run}/{id}", evaluation_chat),
         ],
         lifespan=lifespan,
     )
@@ -90,11 +94,70 @@ async def saved_chat(request: Request) -> JSONResponse:
     turns = session_turns(chat)
     if pending := request.app.state.answering.get(chat):
         turns.append(pending | {"answering": True, "tool_calls": list(pending["tool_calls"])})
-    for turn in turns:
-        turn["tool_calls"] = [
-            call | {"output": call.get("output", "")[:SHOWN_OUTPUT]} for call in turn["tool_calls"]
-        ]
-    return JSONResponse(turns)
+    return JSONResponse([_shorten(turn) for turn in turns])
+
+
+def _shorten(turn: dict) -> dict:
+    """Cut each tool output of a turn to SHOWN_OUTPUT characters, the part the page shows.
+
+    Input: a saved turn.
+    Output: a copy of the turn with shorter tool outputs.
+    Why: a tool can return a whole chapter, which the page would load without showing it.
+    """
+    calls = [
+        call | {"output": call.get("output", "")[:SHOWN_OUTPUT]} for call in turn["tool_calls"]
+    ]
+    return turn | {"tool_calls": calls}
+
+
+def _evaluation(run: str) -> list[dict]:
+    """Read the saved results of one evaluation run.
+
+    Input: the run, "agent" or "alone".
+    Output: its results; [] for another name or when nothing is saved.
+    Why: a fresh clone has no runs yet, and its chat page must still open.
+    """
+    paths = {"agent": agent_evaluation.RESULTS, "alone": agent_evaluation.BARE_RESULTS}
+    path = paths.get(run)
+    return json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else []
+
+
+async def evaluation_list(request: Request) -> JSONResponse:
+    """List the conversations of the saved evaluation runs.
+
+    Input: the browser's request.
+    Output: JSON {"agent": [...], "alone": [...]}, each a list of {"id", "title", "right"};
+    "right" is whether the outcome was scored right.
+    Why: a reader can review what was really answered, not only the scores.
+    """
+    return JSONResponse(
+        {
+            run: [
+                {
+                    "id": result["id"],
+                    "title": f"{result['id']} {result['turns'][0]['question']}",
+                    "right": result["right_outcome"],
+                }
+                for result in _evaluation(run)
+            ]
+            for run in ("agent", "alone")
+        }
+    )
+
+
+async def evaluation_chat(request: Request) -> JSONResponse:
+    """Send back one evaluated conversation with its score.
+
+    Input: the browser's request, with the run ("agent" or "alone") and the id in the path.
+    Output: JSON {"score": the checks, "turns": as saved_chat sends them}; 404 if unknown.
+    Why: it is read from the result files, so it is the very answer the report scored.
+    """
+    run, wanted = request.path_params["run"], request.path_params["id"]
+    for result in _evaluation(run):
+        if result["id"] == wanted:
+            turns = [_shorten(turn) for turn in result.pop("turns")]
+            return JSONResponse({"score": result, "turns": turns})
+    return JSONResponse({"error": "unknown conversation"}, status_code=404)
 
 
 async def reply(request: Request) -> StreamingResponse:

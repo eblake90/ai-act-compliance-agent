@@ -9,6 +9,7 @@ from starlette.testclient import TestClient
 
 from ai_act_copilot.audit_log import log_turn, log_web_chat
 from ai_act_copilot.config import NOTICE
+from ai_act_copilot.evaluation import agent_evaluation
 from ai_act_copilot.interface import web_chat
 
 CALL = {"tool": "search_ai_act", "arguments": {"query": "chatbot"}, "seconds": 0.8, "failed": False}
@@ -159,3 +160,26 @@ def test_chat_opened_while_answering_shows_its_question_and_calls_so_far(app):
     assert chat["title"] == "hold"
     assert turns == [{"question": "hold", "answering": True, "tool_calls": [CALL | {"output": ""}]}]
     assert after == []  # the question is no longer pending (the fake logs no turn)
+
+
+def test_saved_evaluation_runs_can_be_read_as_chats(app, monkeypatch, tmp_path):
+    client, started = app
+    turn = TURN | {"question": "Chatbots?", "tool_calls": [CALL | {"output": "x" * 5000}]}
+    saved = [{"id": "c01", "right_outcome": False, "turns": [turn]}]
+    (tmp_path / "agent.json").write_text(json.dumps(saved), encoding="utf-8")
+    monkeypatch.setattr(agent_evaluation, "RESULTS", tmp_path / "agent.json")
+    monkeypatch.setattr(agent_evaluation, "BARE_RESULTS", tmp_path / "none.json")
+
+    listed = client.get("/evaluation").json()
+    chat = client.get("/evaluation/agent/c01").json()
+
+    assert listed == {
+        "agent": [{"id": "c01", "title": "c01 Chatbots?", "right": False}],
+        "alone": [],
+    }
+    assert chat["score"] == {"id": "c01", "right_outcome": False}
+    assert chat["turns"][0]["answer"] == TURN["answer"]
+    assert len(chat["turns"][0]["tool_calls"][0]["output"]) == web_chat.SHOWN_OUTPUT
+    assert client.get("/evaluation/alone/c01").status_code == 404
+    assert client.get("/evaluation/other/c01").status_code == 404
+    assert started == []  # reading a run never reaches the agent

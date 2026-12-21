@@ -183,7 +183,9 @@ ai-act web
 
 Then open http://127.0.0.1:8000. The page works like the chat apps people already use. There is a box at the bottom, the conversation sits above it, and the saved chats are listed on the left. Several chats can work at once: while one is still answering, you can switch to another or start a new one, and a dot marks the chats that are still working. Each answer shows the tools the agent used, the answer with its citation tags and, under "Sources", the Act's text for each citation with a link to EUR-Lex. When you ask to see a provision, its exact text is pasted from the index in a box with Show more and Copy, never retyped by the model. The AI notice sits under the message box. A switch at the bottom left picks light, dark or System, which follows the computer's own setting. The page listens on this computer only, since it has no login.
 
-Chats are kept in the audit database, `data/audit/audit.db`, so they come back after a refresh or a restart of `ai-act web`, and a reopened chat goes on where it stopped. After a restart the agent gets back the chat's questions and answers, not the full outputs of its earlier tool calls, so it may call a tool again to reread a provision. Only chats started in the browser are listed; `ai-act chat` sessions and evaluation runs are logged in the same database but never shown there.
+Chats are kept in the audit database, `data/audit/audit.db`, so they come back after a refresh or a restart of `ai-act web`, and a reopened chat goes on where it stopped. After a restart the agent gets back the chat's questions and answers, not the full outputs of its earlier tool calls, so it may call a tool again to reread a provision. Only chats started in the browser are listed; `ai-act chat` sessions and evaluation runs are logged in the same database but are not listed among the chats.
+
+When `ai-act eval` has saved a run, the sidebar also lists its conversations under "Evaluation: the agent" and "Evaluation: the model alone". They open as read-only chats with the score on top, so the answers behind the report can be read in full.
 
 ## Evaluate
 
