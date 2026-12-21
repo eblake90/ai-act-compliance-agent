@@ -23,7 +23,7 @@ from ai_act_copilot.agent.tool_trace import ToolTrace
 from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 from ai_act_copilot.rag.answer import DECLINE
-from ai_act_copilot.rag.citations import check_against_act, named_units
+from ai_act_copilot.rag.citations import check_against_act, check_quotes, named_units, texts_in
 
 # Room for a full assessment (classify, obligations, two or three articles) and a retry or
 # two; failed calls count too. The framework checks it after each round of calls, so one
@@ -157,6 +157,7 @@ class Conversation:
         self.agent = agent
         self.session = agent.create_session(session_id=session_id)
         self.trace = ToolTrace(on_tool_call)
+        self.asked: list[str] = []  # the user's messages, which an answer may quote
         self._remember(earlier)
 
     def _remember(self, earlier: Sequence[dict]) -> None:
@@ -164,8 +165,8 @@ class Conversation:
 
         Input: the earlier turns, each with "question", "answer" (None if it failed) and
         "tool_calls".
-        Output: none; each answered question and its answer join the session's memory, and
-        every tool call joins the trace.
+        Output: none; each answered question and its answer join the session's memory,
+        and every question and tool call is kept for the checks on later answers.
         Why: a reopened chat goes on where it stopped. A follow-up is read against the earlier
         answers and may cite what the earlier tools showed. The model gets the answers back,
         not the tools' full outputs, which keeps a long chat's memory small.
@@ -173,6 +174,7 @@ class Conversation:
         messages = []
         for turn in earlier:
             self.trace.calls.extend(turn["tool_calls"])
+            self.asked.append(turn["question"])
             if turn["answer"]:
                 messages += [
                     Message("user", [turn["question"]]),
@@ -188,6 +190,7 @@ class Conversation:
         Input: the user's message.
         Output: the turn: "time", "session", "model", "question", "answer" (with only real
         citations), "sources" (the Act's text for each citation kept), "removed_citations",
+        "unquoted" (words that lost their quotation marks because they are no exact quote),
         "tool_calls" (each with tool, arguments, output, failed and seconds), "tokens" and
         "seconds". A turn that fails has "error" in place of the answer, and the error is
         raised again.
@@ -199,6 +202,7 @@ class Conversation:
         failed turn is logged too.
         """
         first_call, start = len(self.trace.calls), perf_counter()
+        self.asked.append(question)
         turn = {
             "time": datetime.now(UTC).isoformat(timespec="seconds"),
             "session": self.session.session_id,
@@ -221,10 +225,14 @@ class Conversation:
             if _final_text(reply).startswith(LIMIT_REACHED):
                 raise RuntimeError("no answer within the tool-call limit")
             answer, sources, removed = check_against_act(_final_text(reply), self.shown())
+            answer, unquoted = check_quotes(
+                answer, [*self.asked, *texts_in(self.results()), *texts_in(sources)]
+            )
             turn |= {
                 "answer": answer,
                 "sources": sources,
                 "removed_citations": removed,
+                "unquoted": unquoted,
                 "tokens": dict(tokens or {}),
             }
         except Exception as error:
@@ -245,13 +253,22 @@ class Conversation:
         Output: names such as {"Article 6", "Annex III"}.
         Why: a follow-up may rightly cite what an earlier turn's tools returned.
         """
-        names: set[str] = set()
+        return named_units(self.results())
+
+    def results(self) -> list[object]:
+        """Read back every result the tools have returned in this conversation.
+
+        Input: none; reads the trace's tool calls.
+        Output: the results, parsed from JSON; a call that failed has none.
+        Why: the checks on an answer compare it with what the tools really returned.
+        """
+        results = []
         for call in self.trace.calls:
             try:
-                names |= named_units(json.loads(call["output"]))
+                results.append(json.loads(call["output"]))
             except ValueError:  # an error message, not a result
                 continue
-        return names
+        return results
 
 
 def _final_text(reply: AgentResponse) -> str:

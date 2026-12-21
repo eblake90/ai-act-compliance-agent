@@ -26,6 +26,13 @@ SUB_POINT = re.compile(r"(, point \(\w+\))(?:\(\w+\))+$")
 # a provision the agent shows word for word, as in "{{Article 113, consolidated}}": code
 # pastes the Act's text there, so the model never retypes it
 QUOTE = re.compile(r"\{\{([^{}]+)\}\}")
+# words in double quotation marks; straight ones do not say which end they are, so they are
+# read within one line
+QUOTED = re.compile(r'“([^“”]+)”|"([^"\n]+)"')
+ELLIPSIS = re.compile(r"\[?(?:…|\.\.\.)\]?")
+# quotation marks written straight, and no asterisks, which set words in bold
+PLAIN_MARKS = str.maketrans("“”‘’", "\"\"''", "*")
+SHORTEST_QUOTE = 3  # words; shorter ones are mostly names, such as "high-risk"
 
 
 def tag(source: dict) -> str:
@@ -128,6 +135,61 @@ def named_units(result: object) -> set[str]:
     names = set().union(*(named_units(value) for value in result.values()))
     name = UNIT_NAME.match(str(result.get("citation", "")))
     return names | {name[0]} if name else names
+
+
+def texts_in(result: object) -> list[str]:
+    """List every piece of text in a tool result.
+
+    Input: a tool result, parsed from JSON.
+    Output: its texts, at any depth, in order.
+    Why: a quotation is checked against everything the tools returned, such as the Act's
+    text, an article's title or the title of a research paper.
+    """
+    if isinstance(result, str):
+        return [result]
+    if isinstance(result, dict):
+        result = list(result.values())
+    return [text for item in result for text in texts_in(item)] if isinstance(result, list) else []
+
+
+def check_quotes(reply: str, texts: list[str]) -> tuple[str, list[str]]:
+    """Take the quotation marks off words that are not an exact quote.
+
+    Input: the agent's reply, before paste_quotes, and the texts it may quote: what the
+    tools returned and what the user wrote.
+    Output: the reply, and the words that lost their quotation marks.
+    Why: quotation marks in a legal answer promise the exact words, but the model types them
+    itself and may change some. The words stay, as the model's own; no sentence is lost.
+    Only spaces, capitals, bold type, the style of quotation marks and end punctuation may
+    differ, and each part around an ellipsis must be there.
+    """
+    known = [_plain_words(text) for text in texts]
+    unquoted: list[str] = []
+
+    def keep_if_exact(match: re.Match) -> str:
+        """Keep the quotation marks if every part of the quote is in one of the texts."""
+        words = match[1] or match[2]
+        if len(words.split()) < SHORTEST_QUOTE or QUOTE.search(words):
+            return match[0]
+        parts = [_plain_words(part).strip(" .,;:") for part in ELLIPSIS.split(words)]
+        whole = [re.compile(rf"(?<!\w){re.escape(part)}(?!\w)") for part in parts if part]
+        if all(any(part.search(text) for text in known) for part in whole):
+            return match[0]
+        unquoted.append(words)
+        return words
+
+    return QUOTED.sub(keep_if_exact, reply), unquoted
+
+
+def _plain_words(text: str) -> str:
+    """Write text in small letters, with single spaces, straight quotation marks and no bold.
+
+    Input: any text.
+    Output: the same words in that form.
+    Why: the Act's text has non-breaking spaces, line breaks and curly quotation marks where
+    a reply has plain ones, and a reply may set words in bold; that makes no quote inexact.
+    """
+    return " ".join(text.translate(PLAIN_MARKS).casefold().split())
 
 
 def check_against_act(

@@ -238,6 +238,25 @@ def test_answer_keeps_only_citations_the_tools_showed_and_the_act_holds(searched
     assert removed == '["Article 99(1), consolidated"]'
 
 
+def test_quotes_the_tools_or_the_user_did_not_say_lose_their_marks_and_are_logged(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}),
+        'Yes: "AI practices shall be prohibited", so "scoring is always prohibited".',
+        'You asked "is social scoring banned", and "AI practices shall be prohibited".',
+    )
+
+    first, second = converse(chat, "Is social scoring banned?", "Remind me why?")
+
+    assert first["answer"] == (
+        'Yes: "AI practices shall be prohibited", so scoring is always prohibited.'
+    )
+    assert first["unquoted"] == ["scoring is always prohibited"]
+    assert second["answer"].count('"') == 4 and second["unquoted"] == []
+    with closing(connect()) as db:
+        rows = db.execute("SELECT turn_id, words FROM unquoted").fetchall()
+    assert rows == [(1, "scoring is always prohibited")]
+
+
 def test_follow_up_may_cite_what_an_earlier_turn_showed(searched):
     chat = ScriptedChat(
         ("search_ai_act", {"query": "social scoring"}),

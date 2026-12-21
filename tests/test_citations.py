@@ -1,11 +1,13 @@
 from ai_act_copilot.rag.citations import (
     check_against_act,
     check_citations,
+    check_quotes,
     cited_labels,
     cited_source,
     named_units,
     paste_quotes,
     tag,
+    texts_in,
 )
 
 BAN = {
@@ -294,3 +296,44 @@ def test_paste_quotes_sets_out_each_quote_in_the_frame_given():
     pasted = paste_quotes("{{Article 6(1a), consolidated}}", [source], "<{citation}>{text}")
 
     assert pasted == "<Article 6(1a), consolidated>1a. ..."
+
+
+DEROGATION = (
+    "It does not pose a significant risk of harm, including by not materially influencing the"
+    " outcome\xa0of decision making. The use of ‘real-time’ systems is a narrow procedural task."
+)
+
+
+def test_an_inexact_quote_loses_its_marks_and_keeps_its_words():
+    reply = 'It "does not materially influence the outcome of decision making" [Article 6(3)].'
+
+    text, unquoted = check_quotes(reply, [DEROGATION])
+
+    assert text == "It does not materially influence the outcome of decision making [Article 6(3)]."
+    assert unquoted == ["does not materially influence the outcome of decision making"]
+
+
+def test_an_exact_quote_keeps_its_marks():
+    for quote in (
+        '"by not materially influencing the outcome of decision making"',
+        "“By not materially influencing the outcome of decision making.”",
+        "\"The use of 'real-time' systems\"",
+        '"a significant risk of harm ... a narrow procedural task"',
+        '"does not pose a **significant risk** of harm"',
+    ):
+        assert check_quotes(f"It says {quote}.", [DEROGATION]) == (f"It says {quote}.", [])
+
+
+def test_a_quote_must_match_whole_words_in_one_text():
+    for quote in ("narrow procedural tasks", "row procedural task", "risk of harm made up"):
+        assert check_quotes(f'"{quote}"', [DEROGATION, "made up"]) == (quote, [quote])
+
+
+def test_short_quotes_and_pasted_provisions_are_left_alone():
+    reply = 'A "minimal risk" system.\n"{{Article 6(3), consolidated}} as it stands today"'
+
+    assert check_quotes(reply, []) == (reply, [])
+
+
+def test_texts_in_lists_every_text_of_a_result_at_any_depth():
+    assert texts_in({"a": "one", "b": [{"c": "two"}, 3, None]}) == ["one", "two"]

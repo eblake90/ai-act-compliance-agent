@@ -32,6 +32,10 @@ TABLES = {
         failed INTEGER NOT NULL,
         seconds REAL NOT NULL,
         PRIMARY KEY (turn_id, position)""",
+    # words the agent put in quotation marks that were no exact quote, so the marks were removed
+    "unquoted": """
+        turn_id INTEGER NOT NULL REFERENCES turns (id),
+        words TEXT NOT NULL""",
     "mcp_calls": """
         id INTEGER PRIMARY KEY,
         time TEXT NOT NULL,
@@ -72,19 +76,22 @@ def connect() -> sqlite3.Connection:
 
 
 def log_turn(turn: dict) -> int:
-    """Write one chat turn and each of its tool calls, in one transaction.
+    """Write one chat turn, its tool calls and its inexact quotes, in one transaction.
 
-    Input: the turn from Conversation.ask, with its "tool_calls".
+    Input: the turn from Conversation.ask, with its "tool_calls" and any "unquoted" words.
     Output: the turn's id in the database.
     Why: the audit shows who asked what, which tools the agent called with which inputs,
-    what they returned and what the agent answered. The turn and its calls are written
-    together or not at all.
+    what they returned and what the agent answered. They are written together or
+    not at all.
     """
     calls = turn["tool_calls"]
     with closing(connect()) as db, db:
-        turn_id = _insert(db, "turns", {k: v for k, v in turn.items() if k != "tool_calls"})
+        own_tables = ("tool_calls", "unquoted")
+        turn_id = _insert(db, "turns", {k: v for k, v in turn.items() if k not in own_tables})
         for position, call in enumerate(calls, 1):
             _insert(db, "agent_tool_calls", {"turn_id": turn_id, "position": position} | call)
+        for words in turn.get("unquoted", []):
+            _insert(db, "unquoted", {"turn_id": turn_id, "words": words})
     return turn_id
 
 
