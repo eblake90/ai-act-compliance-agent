@@ -1,17 +1,24 @@
 """Measure the agent on whole conversations: does it answer or decline, cite and choose well."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from time import perf_counter
 
-from agent_framework import Agent
+from agent_framework import Agent, SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation
 from ai_act_copilot.rag.answer import DECLINE
-from ai_act_copilot.rag.citations import UNIT_NAME
+from ai_act_copilot.rag.citations import UNIT_NAME, check_against_act
 
 QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
 RESULTS = Path("data/eval/agent_results.json")  # git-ignored: full answers, for reading failures
+BARE_RESULTS = Path("data/eval/bare_results.json")
+BARE_INSTRUCTIONS = f"""\
+You answer questions on the EU Artificial Intelligence Act, Regulation (EU) 2024/1689, from \
+your own knowledge. After each statement, cite the provision it rests on in square brackets \
+with its version, such as [Article 6(1), consolidated]. If a question is not about the AI \
+Act, reply with exactly this sentence: {DECLINE}"""
 
 
 def load_conversations(path: Path = QUESTIONS) -> list[dict]:
@@ -36,6 +43,47 @@ async def hold(agent: Agent, conversation: dict) -> list[dict]:
     """
     talk = Conversation(agent)
     return [await talk.ask(message) for message in conversation["messages"]]
+
+
+def bare_agent(chat: SupportsChatGetResponse) -> Agent:
+    """Build the baseline: the same chat model with no tools.
+
+    Input: the chat model's client.
+    Output: an agent with short instructions to answer from memory and cite in brackets.
+    Why: the same questions, model and scoring with and without the tools show what the
+    tools add, and a model answering from memory is what a user would get without them.
+    """
+    return Agent(chat, BARE_INSTRUCTIONS, name="bare-model", default_options={"temperature": 0})
+
+
+async def hold_bare(agent: Agent, conversation: dict) -> list[dict]:
+    """Send a conversation's messages to the bare model, and check its citations in the Act.
+
+    Input: the agent from bare_agent() and one conversation.
+    Output: turns shaped like Conversation.ask's: the answer, "sources" (citations the
+    index holds), "removed_citations" (citations the Act does not hold, as written), no tool
+    calls, tokens and seconds.
+    Why: the baseline is scored by the same rules as the agent; its citations are only
+    looked up, not removed, to count how often a model from memory cites a provision that
+    does not exist.
+    """
+    session, turns = agent.create_session(), []
+    for message in conversation["messages"]:
+        start = perf_counter()
+        reply = await agent.run(message, session=session)
+        text = reply.text.strip()
+        _, sources, missing = check_against_act(text, set(UNIT_NAME.findall(text)))
+        turns.append(
+            {
+                "answer": text,
+                "sources": sources,
+                "removed_citations": missing,
+                "tool_calls": [],
+                "tokens": dict(reply.usage_details or {}),
+                "seconds": round(perf_counter() - start, 3),
+            }
+        )
+    return turns
 
 
 def score(conversation: dict, turns: list[dict]) -> dict:
@@ -68,19 +116,23 @@ def score(conversation: dict, turns: list[dict]) -> dict:
 
 
 async def run(
-    agent: Agent, conversations: list[dict], show: Callable[[dict], None] = lambda result: None
+    agent: Agent,
+    conversations: list[dict],
+    show: Callable[[dict], None] = lambda result: None,
+    talk: Callable[[Agent, dict], Awaitable[list[dict]]] = hold,
 ) -> tuple[list[dict], list[list[dict]]]:
     """Hold every conversation with the agent and score it.
 
-    Input: the agent, the conversations, and a function to call with each score as it is
-    ready (optional).
+    Input: the agent, the conversations, a function to call with each score as it is ready
+    (optional) and how to hold a conversation (hold for the agent, hold_bare for the
+    baseline).
     Output: the scores and, in the same order, each conversation's turns.
     Why: one agent (one MCP server) serves all conversations, each in its own session, so the
     run measures the agent the user talks to, at the cost of one server start.
     """
     results, all_turns = [], []
     for conversation in conversations:
-        turns = await hold(agent, conversation)
+        turns = await talk(agent, conversation)
         results.append(score(conversation, turns))
         all_turns.append(turns)
         show(results[-1])

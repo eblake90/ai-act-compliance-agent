@@ -1,10 +1,21 @@
 import asyncio
 import json
 
+import pytest
+from agent_framework import BaseChatClient, ChatResponse, Message
 from mcp import Client
 
-from ai_act_copilot.evaluation.agent_evaluation import load_conversations, save, score, summarise
+from ai_act_copilot.evaluation.agent_evaluation import (
+    bare_agent,
+    hold_bare,
+    load_conversations,
+    run,
+    save,
+    score,
+    summarise,
+)
 from ai_act_copilot.mcp_server.copilot_server import server
+from ai_act_copilot.rag import citations
 from ai_act_copilot.rag.answer import DECLINE
 from ai_act_copilot.rag.citations import UNIT_NAME
 
@@ -115,3 +126,49 @@ def test_saved_results_keep_each_score_with_its_turns(tmp_path):
 
     [row] = json.loads(path.read_text())
     assert row["id"] == "a09" and row["turns"][0]["answer"] == DECLINE
+
+
+class ScriptedModel(BaseChatClient):
+    """A stand-in chat model with no tools: gives its replies in order."""
+
+    def __init__(self, *replies):
+        super().__init__()
+        self.replies = list(replies)
+
+    async def _reply(self):
+        return ChatResponse(messages=Message("assistant", [self.replies.pop(0)]))
+
+    def _inner_get_response(self, *, messages, stream, options, **kwargs):
+        return self._reply()
+
+
+@pytest.fixture
+def act(monkeypatch):
+    """Stand in for the index: the Act holds only Annex III, point 5 in the consolidated text."""
+    unit = {"citation": "Annex III, point 5", "text": "5. Access to services: (b) credit."}
+    found = {("Annex III, point 5(b)", "consolidated"): unit}
+    monkeypatch.setattr(
+        citations, "lookup", lambda citation, version: found.get((citation, version))
+    )
+
+
+def test_bare_model_is_scored_by_the_same_rules_with_its_citations_looked_up(act):
+    model = ScriptedModel(
+        "High-risk [Annex III, point 5(b), consolidated] [Article 52(1), consolidated].",
+        "Still high-risk.",
+        DECLINE,
+    )
+    shown = []
+
+    results, turns = asyncio.run(
+        run(bare_agent(model), [CREDIT, TAX], shown.append, talk=hold_bare)
+    )
+
+    credit, tax = results
+    assert shown == results
+    assert turns[0][0]["removed_citations"] == ["Article 52(1), consolidated"]
+    assert [source["citation"] for source in turns[0][0]["sources"]] == ["Annex III, point 5"]
+    assert credit["tools"] == [] and credit["fitting_tool"] is False
+    assert credit["cites_expected"] is False  # the second, last answer cites nothing
+    assert credit["removed"] == ["Article 52(1), consolidated"]
+    assert tax["right_outcome"] is True
