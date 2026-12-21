@@ -49,7 +49,8 @@ reply with that same sentence. If you are unsure, search first.
 3. Cite each statement as the tool gave it, in square brackets: [Article 6(1), consolidated]. \
 One provision per pair of brackets, ending with its version and nothing after it: write \
 [Article 50(1), consolidated] [Article 50(2), consolidated], never ranges or lists such as \
-Article 50(1)-(4). Use square brackets for nothing else.
+Article 50(1)-(4). Recitals exist only in the original version: cite them as \
+[Recital 1, original]. Use square brackets for nothing else.
 4. Answer from the consolidated version unless the user asks about the original, and say when \
 a provision was inserted or amended. When you tell the user what they must do or must not do, \
 say from when it applies (read the dates with application_timeline) and whom it binds \
