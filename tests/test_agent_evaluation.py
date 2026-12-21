@@ -11,6 +11,7 @@ from ai_act_copilot.config import VERSIONS
 from ai_act_copilot.evaluation.agent_evaluation import (
     HARD_QUESTIONS,
     SAMPLE_QUESTIONS,
+    all_conversations,
     bare_agent,
     hold_bare,
     load_conversations,
@@ -100,8 +101,8 @@ def test_hard_set_is_its_own_check_set():
     hard = load_conversations(HARD_QUESTIONS)
 
     assert {c["half"] for c in hard} == {"hard"}
-    others = load_conversations(SAMPLE_QUESTIONS) + load_conversations()
-    assert not {c["id"] for c in hard} & {c["id"] for c in others}
+    ids = [c["id"] for c in all_conversations()]
+    assert len(ids) == len(set(ids)) and all(c["title"] for c in all_conversations())
     well_formed(hard, listed_tools())
 
 

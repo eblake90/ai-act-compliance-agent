@@ -8,6 +8,7 @@ from ai_act_copilot.rag.answer import DECLINE_BELOW
 from ai_act_copilot.rag.search import search
 
 QUESTIONS = Path("evaluation/test_questions/retrieval_questions.json")
+RESULTS = Path("data/eval/retrieval_results.json")  # git-ignored, read by the report
 DEPTH = 20  # how far down the hits we look for the expected citation
 
 
@@ -134,12 +135,12 @@ def gate_counts(
 
 
 def main() -> None:
-    """Print each question's rank and the summary for both halves.
+    """Print each question's rank and the summary for both halves, and save the results.
 
     Input: none; reads the questions file and searches the index on disk.
     Output: a table (id | half | rank | best score | question), one summary line per half
     for the in-scope questions, the score gap and the decline line's mistakes per half, on
-    stdout.
+    stdout; the results per question go to RESULTS, for the evaluation report.
     Why: one command gives the before and after numbers for each change to search, and the
     numbers a decline line is set from.
     """
@@ -158,6 +159,9 @@ def main() -> None:
     for half, counts in gate_counts(results, declined).items():
         line = ", ".join(f"{name} {value}" for name, value in counts.items())
         print(f"{half} at line {DECLINE_BELOW}: {line}")
+    RESULTS.parent.mkdir(parents=True, exist_ok=True)
+    saved = {"in_scope": results, "out_of_scope": declined}
+    RESULTS.write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

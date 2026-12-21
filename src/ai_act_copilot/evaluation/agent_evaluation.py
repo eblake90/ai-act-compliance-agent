@@ -33,8 +33,8 @@ CURLY_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 def load_conversations(path: Path = QUESTIONS) -> list[dict]:
     """Read the evaluation conversations.
 
-    Input: a JSON file of objects with id, half ("tune" or "check"), messages (one or more,
-    sent in order), decline (true if the last message must be declined), expected (the
+    Input: a JSON file of objects with id, title (a few words, for the report), half ("tune",
+    "check" or "hard"), messages (one or more, sent in order), decline (true if the last message must be declined), expected (the
     articles or annexes a good last answer cites), tools (the tools that fit) and key_facts
     (short quotes from the Act a good last answer repeats word for word, each with the
     provision and version it is quoted from).
@@ -42,6 +42,17 @@ def load_conversations(path: Path = QUESTIONS) -> list[dict]:
     Why: the questions live in data, not code, so nothing in the agent can be fitted to them.
     """
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def all_conversations() -> list[dict]:
+    """Read every conversation: the brief's, then our own, then the hard ones.
+
+    Input: none.
+    Output: the conversations of the three files, in that order.
+    Why: the run and the report must hold the same questions in the same order.
+    """
+    paths = (SAMPLE_QUESTIONS, QUESTIONS, HARD_QUESTIONS)
+    return [conversation for path in paths for conversation in load_conversations(path)]
 
 
 async def hold(agent: Agent, conversation: dict) -> list[dict]:

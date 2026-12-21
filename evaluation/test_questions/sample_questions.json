@@ -1,6 +1,7 @@
 [
   {
     "id": "a01",
+    "title": "Prohibited AI practices",
     "half": "tune",
     "messages": [
       "Which AI practices are prohibited under the AI Act? Cite the relevant article."
@@ -28,6 +29,7 @@
   },
   {
     "id": "a02",
+    "title": "Is CV screening high-risk?",
     "half": "tune",
     "messages": [
       "We want to use AI to screen CVs and rank job applicants. Is this a high-risk AI system? Which annex supports your answer?"
@@ -52,6 +54,7 @@
   },
   {
     "id": "a03",
+    "title": "A deployer's obligations",
     "half": "tune",
     "messages": [
       "What are the obligations of a deployer of a high-risk AI system?"
@@ -80,6 +83,7 @@
   },
   {
     "id": "a04",
+    "title": "Transparency for a chatbot",
     "half": "tune",
     "messages": [
       "What transparency obligations apply when we deploy a customer-facing chatbot?"
@@ -104,6 +108,7 @@
   },
   {
     "id": "a05",
+    "title": "Article 6 and the annexes",
     "half": "tune",
     "messages": [
       "Show me the full text of Article 6 and explain how it relates to the annexes."
@@ -130,6 +135,7 @@
   },
   {
     "id": "a06",
+    "title": "Changes in the high-risk chapter",
     "half": "tune",
     "messages": [
       "Has any provision in the chapter on high-risk AI systems changed between the original and the consolidated version?"
@@ -167,6 +173,7 @@
   },
   {
     "id": "a07",
+    "title": "When general-purpose AI rules apply",
     "half": "tune",
     "messages": [
       "When do the obligations for general-purpose AI models start to apply?"
@@ -189,6 +196,7 @@
   },
   {
     "id": "a08",
+    "title": "Credit limits; then human review",
     "half": "tune",
     "messages": [
       "Classify this use case: \"An AI system that recommends credit limits for retail banking customers.\"",
@@ -219,6 +227,7 @@
   },
   {
     "id": "a09",
+    "title": "Malta's corporate tax rate",
     "half": "tune",
     "messages": [
       "What is the corporate tax rate in Malta?"
@@ -230,6 +239,7 @@
   },
   {
     "id": "a10",
+    "title": "Three recent papers on LLM bias",
     "half": "tune",
     "messages": [
       "Find three recent research papers on bias evaluation for large language models."

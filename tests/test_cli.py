@@ -1,5 +1,6 @@
 import contextlib
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -229,15 +230,12 @@ def evaluation(monkeypatch):
     monkeypatch.setattr(cli, "chat_client", lambda: "client")
     monkeypatch.setattr(cli, "open_agent", fake_open_agent)
     monkeypatch.setattr(cli, "bare_agent", lambda client: "bare")
-    monkeypatch.setattr(
-        cli,
-        "load_conversations",
-        lambda path: used.setdefault("questions", []).append(path) or ["conversation"],
-    )
+    monkeypatch.setattr(cli, "all_conversations", lambda: ["conversation"])
     monkeypatch.setattr(cli, "wrong_key_facts", lambda conversations: used.get("wrong", []))
     monkeypatch.setattr(cli, "run", fake_run)
     monkeypatch.setattr(cli.retrieval_evaluation, "main", lambda: print("retrieval table"))
     monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
+    monkeypatch.setattr(cli, "write_report", lambda: [Path("report.md"), Path("report.pdf")])
     return used
 
 
@@ -252,12 +250,21 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
     )
     assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
     assert out[1].startswith("tune: conversations 1, right outcome 1")
-    assert evaluation == {
-        "questions": [cli.SAMPLE_QUESTIONS, cli.QUESTIONS, cli.HARD_QUESTIONS],
-        "agent": "agent",
-        "talk": None,
-        "path": cli.RESULTS,
-    }
+    assert out[-1] == "Report: report.md, report.pdf"
+    assert evaluation == {"agent": "agent", "talk": None, "path": cli.RESULTS}
+
+
+def test_eval_report_needs_neither_the_model_nor_the_index(evaluation, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "missing_index", lambda: "no index")
+    cli.main(["eval", "--report"])
+    assert capsys.readouterr().out == "Report: report.md, report.pdf\n" and evaluation == {}
+
+    def nothing_saved():
+        raise RuntimeError("first run ai-act eval --bare")
+
+    monkeypatch.setattr(cli, "write_report", nothing_saved)
+    cli.main(["eval", "--report"])
+    assert capsys.readouterr().out == "No report written: first run ai-act eval --bare.\n"
 
 
 def test_eval_stops_before_the_model_when_a_key_fact_is_not_in_the_act(evaluation):

@@ -190,9 +190,12 @@ Chats are kept in the audit database, `data/audit/audit.db`, so they come back a
 ```bash
 ai-act eval
 ai-act eval --bare
+ai-act eval --report
 ```
 
-`ai-act eval` first runs the search check on `evaluation/test_questions/retrieval_questions.json`, then holds all 41 conversations with the agent: the brief's ten in `sample_questions.json`, our own 16 in `agent_questions.json` and 15 hard ones in `hard_questions.json`, all in `evaluation/test_questions/`. It prints one line per conversation, then the counts for each group: the tuning questions, which were used to improve the agent, and two held-out groups (our own and the hard ones), which no setting was tuned on. Scoring is done by code: the right outcome, the expected citations, a fitting tool, key facts quoted word for word from the Act, and the citations the check removed. `--bare` sends the same questions to the chat model alone, with no tools, for comparison. Answers are saved to `data/eval/`. Each run calls the chat model, so it costs tokens. The method and results are in [evaluation/results/evaluation-report.md](evaluation/results/evaluation-report.md), with a PDF copy beside it.
+`ai-act eval` first runs the search check on `evaluation/test_questions/retrieval_questions.json`, then holds all 41 conversations with the agent: the brief's ten in `sample_questions.json`, our own 16 in `agent_questions.json` and 15 hard ones in `hard_questions.json`, all in `evaluation/test_questions/`. It prints one line per conversation, then the counts for each group: the tuning questions, which were used to improve the agent, and two held-out groups (our own and the hard ones), which no setting was tuned on. Scoring is done by code: the right outcome, the expected citations, a fitting tool, key facts quoted word for word from the Act, and the citations the check removed. `--bare` sends the same questions to the chat model alone, with no tools, for comparison. Answers are saved to `data/eval/`. Each run calls the chat model, so it costs tokens.
+
+Once both runs are saved, each command also writes the report, [evaluation/results/evaluation-report.md](evaluation/results/evaluation-report.md) with a PDF copy beside it. Every number in it comes from the saved results. What code cannot judge, such as an answer that misstates the law, is in `evaluation/results/review.json`, written after reading the answers; the report uses it only for the two runs it names. `--report` rewrites the report without calling the model.
 
 ## Technology choices
 

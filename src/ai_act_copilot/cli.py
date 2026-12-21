@@ -14,18 +14,16 @@ from ai_act_copilot.config import NOTICE, VERSIONS, WEB_HOST
 from ai_act_copilot.evaluation import retrieval_evaluation
 from ai_act_copilot.evaluation.agent_evaluation import (
     BARE_RESULTS,
-    HARD_QUESTIONS,
-    QUESTIONS,
     RESULTS,
-    SAMPLE_QUESTIONS,
+    all_conversations,
     bare_agent,
     hold_bare,
-    load_conversations,
     run,
     save,
     summarise,
     wrong_key_facts,
 )
+from ai_act_copilot.evaluation.evaluation_report import write_report
 from ai_act_copilot.ingestion.index import missing_index, run_ingestion
 from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
@@ -64,6 +62,9 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("web", help="talk to the compliance agent in the browser")
     eval_parser = commands.add_parser("eval", help="score search and the agent on every set")
     eval_parser.add_argument("--bare", action="store_true", help="score the chat model alone")
+    eval_parser.add_argument(
+        "--report", action="store_true", help="only rewrite the report from the saved results"
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -72,7 +73,8 @@ def main(argv: list[str] | None = None) -> None:
     # the chat marks a failed tool call itself and the audit log keeps its error; the framework
     # would also log each one, in the middle of the conversation
     logging.getLogger("agent_framework").setLevel(logging.CRITICAL)
-    if args.command != "ingest" and (problem := missing_index()):
+    no_index_needed = args.command == "ingest" or getattr(args, "report", False)
+    if not no_index_needed and (problem := missing_index()):
         raise SystemExit(f"ai-act {args.command}: {problem}")
     try:
         if args.command == "ingest":
@@ -86,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
         elif args.command == "web":
             web()
         elif args.command == "eval":
-            evaluate(args.bare)
+            report() if args.report else evaluate(args.bare)
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
@@ -237,8 +239,9 @@ def evaluate(bare: bool) -> None:
 
     Input: whether to score the bare chat model (no tools) instead of the agent.
     Output: none; prints the retrieval table and summary, then one line per conversation as
-    it finishes and a summary per half (tune, check and hard), and saves every answer with
-    its score to data/eval/. Exits with code 1 and a one-line message if no LLM key is set.
+    it finishes and a summary per half (tune, check and hard), saves every answer with its
+    score to data/eval/ and writes the report once both runs are saved. Exits with code 1
+    and a one-line message if no LLM key is set.
     Why: one command gives every number in the evaluation report: how well search finds
     the Act's text (no model, seconds), and the agent's numbers, or with --bare the same
     model's numbers without the tools. The hard set aims at the agent's weak spots; it has
@@ -252,8 +255,7 @@ def evaluate(bare: bool) -> None:
     print("Retrieval: search alone, no model")
     retrieval_evaluation.main()
     print("\nThe model alone" if bare else "\nThe agent")
-    paths = (SAMPLE_QUESTIONS, QUESTIONS, HARD_QUESTIONS)
-    conversations = [c for path in paths for c in load_conversations(path)]
+    conversations = all_conversations()
     wrong = wrong_key_facts(conversations)
     if wrong:
         raise SystemExit("ai-act eval: key facts not in the Act:\n" + "\n".join(wrong))
@@ -261,6 +263,21 @@ def evaluate(bare: bool) -> None:
     for half, counts in summarise(results).items():
         print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
     save(results, turns, BARE_RESULTS if bare else RESULTS)
+    report()
+
+
+def report() -> None:
+    """Write the evaluation report from the saved results, without calling the model.
+
+    Input: none.
+    Output: none; prints the paths of the Markdown and PDF files, or what is still missing.
+    Why: the agent and the model alone are run by two commands, so the first of them on a
+    fresh clone cannot write the comparison yet, and says which command comes next.
+    """
+    try:
+        print("Report: " + ", ".join(str(path) for path in write_report()))
+    except RuntimeError as error:
+        print(f"No report written: {error}.")
 
 
 async def _evaluate(

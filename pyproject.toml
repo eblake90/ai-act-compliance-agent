@@ -20,6 +20,7 @@ dependencies = [
     "openai>=3.73",
     "PyStemmer>=3.2.1",
     "python-dotenv>=1.2",
+    "reportlab>=4.2",
     "starlette>=1.11",
     "uvicorn>=0.58",
 ]
