@@ -306,7 +306,7 @@ The user's messages, the conversation so far and the tool results go to the chat
 
 ### Known limits
 
-- **Memory lasts while the chat is open.** It is not stored. A production version would keep sessions in a store, such as Azure Cosmos DB.
+- **Memory is rebuilt from questions and answers.** In `ai-act chat` it lasts while the chat is open. Web chats are saved in the audit database and come back after a refresh or restart, but the agent then gets back only the chat's questions and answers, not the full outputs of its earlier tool calls, so it may call a tool again. A production version would keep whole sessions in a store, such as Azure Cosmos DB.
 - **Classification fills the conversation.** Each classification adds about 38,000 characters of provisions, roughly 9,000 tokens, which travel with every later model call in that chat. A production version would trim or summarise older tool results, a step the framework calls compaction.
 - **Articles named only as unchanged are not shown.** A chapter comparison lists unchanged articles by name only, without their text, so a citation of one, such as [Article 51, consolidated], is removed, while the sentence saying it did not change stays. The rule stays strict: a citation needs text a tool returned.
 - **The answer appears when complete,** not word by word, because the citations are checked first.
