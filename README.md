@@ -212,7 +212,7 @@ Once both runs are saved, each command also writes the report, [evaluation/resul
 | Source | Publications Office Cellar, both versions | the same official documents as EUR-Lex, without its bot check; only the Official Journal text is authentic |
 | Embeddings | `bge-small-en-v1.5` through FastEmbed, on the CPU | runs locally, so the Act and the questions never leave the machine to be embedded |
 | Vector store | ChromaDB, on disk | free, no server to run, keeps metadata filters (version, unit type, number) beside the vectors |
-| Ingestion glue | LlamaIndex | one interface over the embedding model and the store |
+| RAG framework | LlamaIndex | builds the index at ingestion and runs the vector search with its metadata filters; one interface over the embedding model and ChromaDB |
 | Keyword search | BM25 (`bm25s`), fused with the vectors by reciprocal rank | article and point numbers are matched exactly and legal terms by their word stem, which embeddings can miss |
 | Re-ranking | `ms-marco-MiniLM-L-6-v2` cross-encoder, local | reads the question and each passage together, so the best five are chosen more carefully |
 | Tools | official MCP Python SDK, over stdio | typed inputs and outputs that any MCP client can use; no port to open |
