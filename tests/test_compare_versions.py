@@ -8,10 +8,18 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.parse import UNIT_KEYS
-from ai_act_copilot.mcp_server.compare_versions import compare_versions
+from ai_act_copilot.mcp_server.compare_versions import MOVED, _same_words, compare_versions
 from ai_act_copilot.rag import lookup
+from ai_act_copilot.rag.citations import named_units
 
-CHAPTERS = {"1": ("I", "General provisions"), "6": ("III", "High-risk AI systems")}
+CHAPTERS = {
+    "1": ("I", "General provisions"),
+    "6": ("III", "High-risk AI systems"),
+    "8": ("IV", "Transparency"),
+    "9": ("V", "Models"),
+}
+RULE = "Providers may exceptionally process sensitive personal data to detect and correct bias"
+TWIN = "List the Member States in which the system has been placed on the market"
 
 
 def paragraph(version: str, number: str, label: str, text: str) -> dict:
@@ -37,6 +45,12 @@ UNITS = [
     paragraph("consolidated", "4a", "1", "1. New article."),
     paragraph("original", "7", "1", "1. Kept."),
     paragraph("consolidated", "7", "1", "1. Kept."),
+    paragraph("original", "8", "5", f"5. {RULE}, if strictly necessary."),  # moves to 9(1a)
+    paragraph("original", "8", "6", f"6. {TWIN}."),  # deleted, though 9(2) always said the same
+    paragraph("consolidated", "8", "7", "7. A new rule in words of its own."),
+    paragraph("consolidated", "9", "1a", f"1a. {RULE}, where strictly necessary."),
+    paragraph("original", "9", "2", f"2. {TWIN}."),
+    paragraph("consolidated", "9", "2", f"2. {TWIN}."),
 ]
 
 
@@ -98,6 +112,46 @@ def test_a_chapter_gives_the_changed_units_of_its_articles_and_the_articles_left
     assert compare_versions(chapter_number="I")["summary"] == (
         "Chapter I (General provisions): no changes."
     )
+
+
+def test_a_rule_whose_words_are_now_in_another_chapter_is_moved_not_deleted():
+    result = compare_versions(article_number="8")
+
+    moved, deleted, inserted = result["changed"]
+    assert moved["change"] == "moved elsewhere"
+    assert moved["note"].startswith(
+        "Article 8(5), original: moved to Article 9(1a), consolidated; wording 88% the same."
+    )
+    assert moved["original"].startswith("5. Prov") and moved["consolidated"].startswith("1a. Prov")
+    assert "Article 9" in named_units(result)  # shown by the tool, so the agent may cite it
+    assert inserted["change"] == "inserted" and "note" not in inserted
+    assert result["summary"].endswith("(1 inserted, 1 deleted, 1 moved elsewhere).")
+    assert deleted["citation"] == "Article 8(6)"
+
+
+def test_the_new_place_says_where_the_rule_came_from():
+    [here] = compare_versions(chapter_number="V")["changed"]
+
+    assert here["change"] == "moved here"
+    assert here["note"] == (
+        "Article 9(1a), consolidated: moved from Article 8(5), original; wording 88% the same."
+    )
+    assert here["original"].startswith("5. Prov") and here["consolidated"].startswith("1a. Prov")
+
+
+def test_a_deleted_rule_with_no_new_twin_warns_to_search_first():
+    deleted = compare_versions(article_number="8")["changed"][1]
+
+    # Article 9(2) has the same words, but it had them before: nothing moved there
+    assert deleted["change"] == "deleted" and deleted["consolidated"] == ""
+    assert "search for the rule before saying it no longer exists" in deleted["note"]
+
+
+def test_words_count_as_the_same_only_in_the_same_order():
+    assert _same_words("One two THREE.", "one, two three") == 1
+    assert _same_words("one two three four", "one two five six") == 0.5  # under MOVED
+    assert _same_words("one two three four", "four three two one") < MOVED
+    assert _same_words("one two three four five", "one two three six seven") == MOVED
 
 
 def test_exactly_one_of_article_annex_or_chapter_is_needed():

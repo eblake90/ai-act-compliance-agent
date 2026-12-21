@@ -142,7 +142,7 @@ Each tool has a typed input schema and a structured output, and its description 
 | `get_article` | an article or annex number; version (consolidated by default) | the full text of the article or annex, in the Act's order |
 | `classify_use_case` | a description of the AI system; optional sector | the full text of the provisions that decide the risk category, from which the agent's model picks the category and a confidence |
 | `list_obligations` | a role (provider, deployer, importer, distributor) and a risk category | the provisions that set that role's duties |
-| `compare_versions` | an article, annex or chapter number | what changed between the 2024 text and the consolidated text, with both wordings |
+| `compare_versions` | an article, annex or chapter number | what changed between the 2024 text and the consolidated text, with both wordings, and where a rule moved |
 | `application_timeline` | version (consolidated by default) | the dates from which each part of the Act applies, with the clause that says so |
 | `search_research_papers` | topic words, quoted phrases kept whole; number of papers | papers from arXiv with title, authors, date, summary and link |
 

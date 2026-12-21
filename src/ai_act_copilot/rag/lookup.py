@@ -87,6 +87,19 @@ def units(
     return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
 
 
+def all_units(version: str, collection: Collection | None = None) -> dict[str, str]:
+    """Fetch every unit of every article and annex of one version.
+
+    Input: the version and the collection (the one on disk if None).
+    Output: {citation: text}, as units returns for one article or annex.
+    Why: a provision that left its place may be anywhere in the other version.
+    """
+    chunks = _stored(
+        collection or default_collection(), version, unit_type={"$in": ["article", "annex"]}
+    )
+    return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
+
+
 def chapter_articles(chapter: str, collection: Collection | None = None) -> tuple[str, list[str]]:
     """List the articles of one chapter, from both versions, in number order.
 
@@ -160,10 +173,11 @@ def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
-def _stored(collection: Collection, version: str, **fields: str) -> list[dict]:
+def _stored(collection: Collection, version: str, **fields: str | dict) -> list[dict]:
     """Fetch the chunks of one version whose metadata equals the given fields, in order.
 
-    Input: the collection, the version and the fields, such as citation="Recital 44".
+    Input: the collection, the version and the fields, such as citation="Recital 44", each
+    with a value or a Chroma condition such as {"$in": [...]}.
     Output: the chunks as hits (score 0), in the Act's order: by paragraph, point and part.
     Why: Chroma returns no set order, and a unit's pieces and an article's paragraphs must
     be read in the order the Act gives them.
