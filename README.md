@@ -2,6 +2,10 @@
 
 An EU AI Act compliance copilot: agentic RAG over Regulation (EU) 2024/1689, exposed through an MCP server.
 
+## Architecture
+
+[docs/architecture_diagram.html](docs/architecture_diagram.html) is an interactive map of the pipeline, from the Act on EUR-Lex to the cited answer. GitHub shows only its source, so download the file and open it in a browser.
+
 ## Quick start
 
 On a fresh machine with conda and git:
