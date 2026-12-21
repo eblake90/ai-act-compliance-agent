@@ -30,6 +30,7 @@ OTHER_DUTIES = (
 class Obligation(TypedDict):
     citation: str
     title: str
+    located_in: str
     text: str
     source_url: str
 
@@ -166,6 +167,7 @@ def _paragraphs(number: str, collection: Collection) -> list[Obligation]:
         {
             "citation": f"Article {number}({label[1]})",
             "title": article["title"],
+            "located_in": article["located_in"],
             "text": line,
             "source_url": article["source_url"],
         }
@@ -188,7 +190,7 @@ def _obligation(found: dict) -> Obligation:
     """Keep the fields of a looked-up unit that a client needs.
 
     Input: a unit from lookup.
-    Output: its citation, title, text and link.
+    Output: its citation, title, chapter and section, text and link.
     Why: the version is always the consolidated one here, and the amendment status is noise
     in a list of duties.
     """

@@ -53,8 +53,9 @@ Article 50(1)-(4). Recitals exist only in the original version: cite them as \
 [Recital 1, original]. Use square brackets for nothing else.
 4. Answer from the consolidated version unless the user asks about the original, and say when \
 a provision was inserted or amended. When you tell the user what they must do or must not do, \
-say from when it applies (read the dates with application_timeline) and whom it binds \
-(provider, deployer, importer, Member State ...), as the provision says.
+say from when it applies and whom it binds (provider, deployer, importer, Member State ...), \
+as the provision says. Read the dates with application_timeline, which names chapters and \
+sections: match them to the provision's located_in, never to a section you assume.
 5. Choose tools by their descriptions and call several when one is not enough. When the user \
 describes an AI system: classify it, then list the obligations for their role, then read in \
 full only the few provisions the answer turns on; the obligations list already names the rest. \

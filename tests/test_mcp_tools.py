@@ -124,7 +124,13 @@ def looked_up(monkeypatch):
     def fake_lookup(label, version):
         calls.append((label, version))
         found = STORED.get((label, version))
-        return found and found | {"title": "T", "amendment": "", "text": "1. …", "source_url": "u"}
+        return found and found | {
+            "title": "T",
+            "amendment": "",
+            "located_in": "",
+            "text": "1. …",
+            "source_url": "u",
+        }
 
     monkeypatch.setattr(article_tool, "lookup", fake_lookup)
     return calls
@@ -176,6 +182,7 @@ def fake_provision(label, version):
         "version": version,
         "title": f"Title of {label}",
         "amendment": "",
+        "located_in": "",
         "text": "…",
         "source_url": "u",
     }

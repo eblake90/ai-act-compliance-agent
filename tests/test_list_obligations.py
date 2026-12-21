@@ -1,14 +1,18 @@
+import asyncio
 import uuid
+from typing import get_args
 
 import chromadb
 import pytest
 from chromadb.config import Settings
 from llama_index.core.embeddings import MockEmbedding
+from mcp import Client
 
 from ai_act_copilot.ingestion.index import index_units
 from ai_act_copilot.ingestion.parse import UNIT_KEYS
 from ai_act_copilot.mcp_server import list_obligations as obligations
-from ai_act_copilot.mcp_server.list_obligations import list_obligations
+from ai_act_copilot.mcp_server.copilot_server import server
+from ai_act_copilot.mcp_server.list_obligations import RiskCategory, Role, list_obligations
 
 
 def article(number: str, paragraph: str, chapter_title: str, section_title: str, text: str) -> dict:
@@ -99,3 +103,20 @@ def test_a_role_with_no_listed_duties_gets_an_empty_list_and_a_pointer_to_other_
     assert result["note"].startswith("The Act sets no minimal risk duties for distributors. ")
     assert "AI literacy" in result["note"]
     assert citations("importer", "transparency obligations") == []
+
+
+@pytest.mark.parametrize("risk_category", get_args(RiskCategory))
+@pytest.mark.parametrize("role", get_args(Role))
+def test_every_role_and_category_passes_the_servers_output_check(role, risk_category):
+    """Through the server, as the agent calls it: each result must match its declared shape."""
+
+    async def run():
+        async with Client(server) as client:
+            return await client.call_tool(
+                "list_obligations", {"role": role, "risk_category": risk_category}
+            )
+
+    result = asyncio.run(run())
+
+    assert not result.is_error
+    assert all("located_in" in o for o in result.structured_content["obligations"])

@@ -201,9 +201,12 @@ def _result(citation: str, version: str, texts: list[str], chunks: list[dict]) -
     """Build lookup's answer from the texts and chunks found.
 
     Input: the citation asked for, the version, the unit texts in order and their chunks.
-    Output: {citation, version, title, amendment, text, source_url}; the amendment is the
-    chunks' shared status, or "amended" if they differ.
-    Why: one shape for a unit, a point and a whole article.
+    Output: {citation, version, title, amendment, located_in, text, source_url}; the
+    amendment is the chunks' shared status, or "amended" if they differ; located_in names an
+    article's chapter and section, such as "Chapter III, Section 3" ("" for an annex or recital).
+    Why: one shape for a unit, a point and a whole article. The Act sets start dates by
+    chapter and section, and an article's text does not say where it sits, so a model left
+    to guess can give the wrong date.
     """
     statuses = {chunk["amendment"] for chunk in chunks}
     first = chunks[0]
@@ -212,6 +215,22 @@ def _result(citation: str, version: str, texts: list[str], chunks: list[dict]) -
         "version": version,
         "title": first["title"],
         "amendment": statuses.pop() if len(statuses) == 1 else "amended",
+        "located_in": _located_in(first["metadata"]),
         "text": "\n".join(texts),
         "source_url": first["source_url"],
     }
+
+
+def _located_in(metadata: dict) -> str:
+    """Name the chapter and section an article sits in.
+
+    Input: a chunk's metadata.
+    Output: "Chapter III, Section 3", "Chapter II", or "" when it has no chapter (annexes
+    and recitals).
+    Why: lets a reader match an article to the Act's application dates, which name chapters
+    and sections.
+    """
+    if not metadata["chapter"]:
+        return ""
+    section = f", Section {metadata['section']}" if metadata["section"] else ""
+    return f"Chapter {metadata['chapter']}{section}"
