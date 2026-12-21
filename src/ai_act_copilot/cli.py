@@ -29,13 +29,15 @@ from ai_act_copilot.ingestion.index import missing_index, run_ingestion
 from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
 from ai_act_copilot.rag.answer import answer
-from ai_act_copilot.rag.citations import tag
+from ai_act_copilot.rag.citations import paste_quotes, tag
 from ai_act_copilot.rag.search import UNIT_TYPES
 
 log = logging.getLogger(__name__)
 
 PREVIEW_LINES = 4  # lines of cited text shown under each source; the result holds it all
 QUIT = {"exit", "quit"}
+# how a provision the agent shows word for word is set out in the terminal
+QUOTE_FRAME = "\n--- {citation}, exact text ---\n{text}\n---"
 WEB_PORT = 8000
 
 
@@ -194,12 +196,12 @@ def show_turn(turn: dict) -> None:
     """Print the agent's answer, its sources and any citation the check removed.
 
     Input: a turn from Conversation.ask.
-    Output: none; prints the answer, each source's tag with the start of its text, and the
-    removed citations.
+    Output: none; prints the answer, with the Act's exact text where it shows a provision,
+    each source's tag with the start of its text, and the removed citations.
     Why: a reader can check every claim against the Act's own words, and sees what the check
     took out.
     """
-    print(f"\nCopilot: {turn['answer']}")
+    print(f"\nCopilot: {paste_quotes(turn['answer'], turn['sources'], QUOTE_FRAME)}")
     if turn["sources"]:
         print("\nSources:")
         for source in turn["sources"]:

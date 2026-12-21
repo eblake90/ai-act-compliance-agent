@@ -130,6 +130,19 @@ def test_key_facts_count_only_when_the_answer_quotes_them_word_for_word():
     assert result["key_facts_missed"] == ["EUR 15 000 000"]
 
 
+def test_a_key_fact_in_a_provision_the_answer_shows_word_for_word_counts():
+    source = {
+        "citation": "Annex III, point 5",
+        "version": "consolidated",
+        "text": "(b) evaluate the creditworthiness of natural persons",
+    }
+    answered = turn("Here is the point:\n{{Annex III, point 5, consolidated}}")
+
+    result = score(CREDIT, [answered | {"sources": [source]}])
+
+    assert "creditworthiness of natural persons" in result["key_facts_found"]
+
+
 def test_a_key_fact_inside_a_citation_tag_does_not_count():
     fact = {"quote": "Annex III", "in": "Annex III", "version": "consolidated"}
 

@@ -12,7 +12,7 @@ from agent_framework import Agent, SupportsChatGetResponse
 from ai_act_copilot.agent.copilot_agent import Conversation
 from ai_act_copilot.audit_log import log_turn
 from ai_act_copilot.rag.answer import DECLINE
-from ai_act_copilot.rag.citations import TAG, UNIT_NAME, check_against_act
+from ai_act_copilot.rag.citations import TAG, UNIT_NAME, check_against_act, paste_quotes
 from ai_act_copilot.rag.lookup import lookup
 
 QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
@@ -136,7 +136,8 @@ def score(conversation: dict, turns: list[dict]) -> dict:
     cited = {UNIT_NAME.match(source["citation"])[0] for source in last["sources"]}
     tools = [call["tool"] for turn in turns for call in turn["tool_calls"]]
     expected, fitting = set(conversation["expected"]), set(conversation["tools"])
-    said = _plain(TAG.sub("", last["answer"])).casefold()  # the answer's words, not its tags
+    shown = paste_quotes(last["answer"], last["sources"])  # a quote's words are the user's too
+    said = _plain(TAG.sub("", shown)).casefold()  # the answer's words, not its tags
     quotes = [fact["quote"] for fact in conversation["key_facts"]]
     return {
         "id": conversation["id"],

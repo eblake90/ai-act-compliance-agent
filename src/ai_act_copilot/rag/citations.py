@@ -23,6 +23,9 @@ MISSING_COMMA = re.compile(r"(?<!,) (points? )")
 # labels glued after a written-out point, as in "Article 113, point (c)(i)": the index
 # keeps such sub-points inside the text of their point
 SUB_POINT = re.compile(r"(, point \(\w+\))(?:\(\w+\))+$")
+# a provision the agent shows word for word, as in "{{Article 113, consolidated}}": code
+# pastes the Act's text there, so the model never retypes it
+QUOTE = re.compile(r"\{\{([^{}]+)\}\}")
 
 
 def tag(source: dict) -> str:
@@ -136,7 +139,9 @@ def check_against_act(
     showed in this conversation (from named_units), and the function that reads a citation's
     text (lookup on the index if None).
     Output: the reply without the bad citations, the Act's text for each citation it keeps
-    (in order, each once) and the citations removed, as written.
+    (in order, each once) and the citations removed, as written. A quote such as
+    "{{Article 113, consolidated}}" is checked the same way, must name one version, and is
+    rewritten with the Act's own citation, so paste_quotes finds its text.
     Why: a tool may show a whole article while the agent cites one paragraph of it, so the
     check asks the Act itself whether that paragraph exists in the version named; a made-up
     or misnumbered citation never reaches a lawyer.
@@ -155,8 +160,38 @@ def check_against_act(
             cited.append(unit)
         return match[0]
 
-    text = TAG.sub(keep_if_real, reply).strip()
+    def keep_if_one_version(match: re.Match) -> str:
+        """Keep a quote of one provision in one version, written as the Act's own citation."""
+        unit = _act_text(match[1].strip(), shown, find)
+        if unit is None or ", " in unit["version"]:
+            dropped.append(match[1].strip())
+            return ""
+        if unit not in cited:
+            cited.append(unit)
+        return "{{" + tag(unit).strip("[]") + "}}"
+
+    text = QUOTE.sub(keep_if_one_version, TAG.sub(keep_if_real, reply)).strip()
     return text, cited, dropped
+
+
+def paste_quotes(answer: str, sources: list[dict], frame: str = "{text}") -> str:
+    """Put the Act's exact text where an answer asks to show a provision.
+
+    Input: an answer checked by check_against_act, its sources and how to set out each
+    quote, with {citation} and {text} in it (the bare text by default).
+    Output: the answer with each "{{Article 113, consolidated}}" replaced by that frame.
+    Why: the Act's words are pasted from the index, never retyped by the model, so a quote
+    is exact and costs no output tokens.
+    """
+
+    def paste(match: re.Match) -> str:
+        """Set out the source the quote names."""
+        for source in sources:
+            if match[1] == f"{source['citation']}, {source['version']}":
+                return frame.format(citation=match[1], text=source["text"])
+        return match[0]
+
+    return QUOTE.sub(paste, answer)
 
 
 def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | None]) -> dict | None:

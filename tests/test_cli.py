@@ -281,3 +281,17 @@ def test_commands_stop_when_no_index_is_found(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="ai-act web: no index at .*ai-act ingest"):
         cli.main(["web"])
     assert not (tmp_path / "data").exists()
+
+
+def test_show_turn_pastes_the_exact_text_of_a_provision_the_agent_shows(capsys):
+    source = {"citation": "Article 113", "version": "consolidated", "text": "This Regulation"}
+    cli.show_turn(
+        {
+            "answer": "Article 113:\n{{Article 113, consolidated}}",
+            "sources": [source],
+            "removed_citations": [],
+        }
+    )
+
+    out = capsys.readouterr().out
+    assert "--- Article 113, consolidated, exact text ---\nThis Regulation\n---" in out

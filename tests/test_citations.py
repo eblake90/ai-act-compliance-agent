@@ -4,6 +4,7 @@ from ai_act_copilot.rag.citations import (
     cited_labels,
     cited_source,
     named_units,
+    paste_quotes,
     tag,
 )
 
@@ -256,3 +257,40 @@ def test_a_sub_point_the_index_has_no_row_for_is_kept_when_its_point_has_it():
         "Article 113, point (c)(i), original, consolidated",
         "Article 113, point (c)(iii), consolidated",
     ]
+
+
+def test_a_quote_is_kept_with_the_acts_own_citation_and_pasted_word_for_word():
+    reply = "Here it is:\n{{Article 5(1)(c), consolidated}}\nIt bans social scoring."
+    text, cited, dropped = check_against_act(reply, {"Article 5"}, find)
+
+    assert text == "Here it is:\n{{Article 5(1), point (c), consolidated}}\nIt bans social scoring."
+    assert dropped == []
+    assert paste_quotes(text, cited) == (
+        "Here it is:\n(c) the evaluation or classification of natural persons ...\n"
+        "It bans social scoring."
+    )
+
+
+def test_a_quote_not_shown_missing_or_in_two_versions_is_removed():
+    reply = (
+        "{{Article 6(1a), consolidated}} {{Article 6(9), consolidated}} "
+        "{{Article 113, point (c), original, consolidated}}"
+    )
+    text, cited, dropped = check_against_act(reply, {"Article 6", "Article 113"}, find)
+
+    assert (text, cited) == (
+        "{{Article 6(1a), consolidated}}",
+        [ACT[("Article 6(1a)", "consolidated")] | {"version": "consolidated"}],
+    )
+    assert dropped == [
+        "Article 6(9), consolidated",
+        "Article 113, point (c), original, consolidated",
+    ]
+
+
+def test_paste_quotes_sets_out_each_quote_in_the_frame_given():
+    source = {"citation": "Article 6(1a)", "version": "consolidated", "text": "1a. ..."}
+
+    pasted = paste_quotes("{{Article 6(1a), consolidated}}", [source], "<{citation}>{text}")
+
+    assert pasted == "<Article 6(1a), consolidated>1a. ..."
