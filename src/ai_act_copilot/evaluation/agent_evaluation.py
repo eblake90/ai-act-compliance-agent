@@ -1,0 +1,144 @@
+"""Measure the agent on whole conversations: does it answer or decline, cite and choose well."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from agent_framework import Agent
+
+from ai_act_copilot.agent.copilot_agent import Conversation
+from ai_act_copilot.rag.answer import DECLINE
+from ai_act_copilot.rag.citations import UNIT_NAME
+
+QUESTIONS = Path("evaluation/test_questions/agent_questions.json")
+RESULTS = Path("data/eval/agent_results.json")  # git-ignored: full answers, for reading failures
+
+
+def load_conversations(path: Path = QUESTIONS) -> list[dict]:
+    """Read the evaluation conversations.
+
+    Input: a JSON file of objects with id, half ("tune" or "check"), messages (one or more,
+    sent in order), decline (true if the last message must be declined), expected (the
+    articles or annexes a good last answer cites) and tools (the tools that fit).
+    Output: the conversations as a list of dicts, in file order.
+    Why: the questions live in data, not code, so nothing in the agent can be fitted to them.
+    """
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+async def hold(agent: Agent, conversation: dict) -> list[dict]:
+    """Send a conversation's messages to the agent, one after another, in one session.
+
+    Input: the agent from open_agent() and one conversation.
+    Output: the turns, as Conversation.ask returns them.
+    Why: a follow-up ("what if a human reviews it?") is only meaningful in the session that
+    holds the first question, so each conversation gets its own.
+    """
+    talk = Conversation(agent)
+    return [await talk.ask(message) for message in conversation["messages"]]
+
+
+def score(conversation: dict, turns: list[dict]) -> dict:
+    """Check the last answer of one conversation by rule.
+
+    Input: the conversation and its turns.
+    Output: id, half, declined, right_outcome, cites_expected (None when nothing is
+    expected), fitting_tool (None when no tool is expected), the tools called in order, the
+    removed citations, and the tokens and seconds of all turns.
+    Why: each check is a fact read from the turns, so a failure points to its cause in the
+    trace; a rule cannot judge whether an answer states the law correctly, so none tries.
+    """
+    last = turns[-1]
+    declined = DECLINE in last["answer"]
+    cited = {UNIT_NAME.match(source["citation"])[0] for source in last["sources"]}
+    tools = [call["tool"] for turn in turns for call in turn["tool_calls"]]
+    expected, fitting = set(conversation["expected"]), set(conversation["tools"])
+    return {
+        "id": conversation["id"],
+        "half": conversation["half"],
+        "declined": declined,
+        "right_outcome": declined == conversation["decline"],
+        "cites_expected": bool(cited & expected) if expected else None,
+        "fitting_tool": bool(fitting.intersection(tools)) if fitting else None,
+        "tools": tools,
+        "removed": [removed for turn in turns for removed in turn["removed_citations"]],
+        "tokens": sum(turn["tokens"].get("total_token_count") or 0 for turn in turns),
+        "seconds": round(sum(turn["seconds"] for turn in turns), 1),
+    }
+
+
+async def run(
+    agent: Agent, conversations: list[dict], show: Callable[[dict], None] = lambda result: None
+) -> tuple[list[dict], list[list[dict]]]:
+    """Hold every conversation with the agent and score it.
+
+    Input: the agent, the conversations, and a function to call with each score as it is
+    ready (optional).
+    Output: the scores and, in the same order, each conversation's turns.
+    Why: one agent (one MCP server) serves all conversations, each in its own session, so the
+    run measures the agent the user talks to, at the cost of one server start.
+    """
+    results, all_turns = [], []
+    for conversation in conversations:
+        turns = await hold(agent, conversation)
+        results.append(score(conversation, turns))
+        all_turns.append(turns)
+        show(results[-1])
+    return results, all_turns
+
+
+def summarise(results: list[dict]) -> dict[str, dict[str, int]]:
+    """Count the checks per half of the question set.
+
+    Input: the scores of every conversation.
+    Output: for each half: conversations, right outcomes, citing an expected source (out of
+    those that expect one), a fitting tool (out of those that expect one), removed
+    citations, tool calls, tokens and seconds.
+    Why: the tune half shows what was fixed on; the check half, never tuned on, shows how
+    well that holds on new questions.
+    """
+    summary: dict[str, dict[str, int]] = {}
+    for result in results:
+        half = summary.setdefault(
+            result["half"],
+            dict.fromkeys(
+                (
+                    "conversations",
+                    "right outcome",
+                    "cites expected",
+                    "of expected",
+                    "fitting tool",
+                    "of tools",
+                    "removed citations",
+                    "tool calls",
+                    "tokens",
+                    "seconds",
+                ),
+                0,
+            ),
+        )
+        half["conversations"] += 1
+        half["right outcome"] += result["right_outcome"]
+        if result["cites_expected"] is not None:
+            half["of expected"] += 1
+            half["cites expected"] += result["cites_expected"]
+        if result["fitting_tool"] is not None:
+            half["of tools"] += 1
+            half["fitting tool"] += result["fitting_tool"]
+        half["removed citations"] += len(result["removed"])
+        half["tool calls"] += len(result["tools"])
+        half["tokens"] += result["tokens"]
+        half["seconds"] += result["seconds"]
+    return summary
+
+
+def save(results: list[dict], turns: list[list[dict]], path: Path = RESULTS) -> None:
+    """Write every score with its full turns to a JSON file.
+
+    Input: the scores and, in the same order, each conversation's turns.
+    Output: none; the file and its folder are made when missing.
+    Why: a failed check is read in the full answer and tool calls, not in the counts.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [result | {"turns": turn} for result, turn in zip(results, turns, strict=True)]
+    path.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
