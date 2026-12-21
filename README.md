@@ -10,7 +10,7 @@ The picture is a still of [docs/architecture_diagram.html](docs/architecture_dia
 
 ## Quick start
 
-On a fresh machine with conda and git:
+On a fresh machine with conda and git (Python 3.12; one dependency does not support 3.13 yet):
 
 ```bash
 git clone https://github.com/eblake90/ai-act-compliance-agent.git
