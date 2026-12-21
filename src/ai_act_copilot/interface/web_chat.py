@@ -4,18 +4,22 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from agent_framework import SupportsChatGetResponse
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
+from ai_act_copilot.audit_log import log_web_chat, session_turns, web_chats
 from ai_act_copilot.config import NOTICE
 
 PAGE = Path(__file__).with_name("chat_page.html")
+TITLE_LENGTH = 40  # characters of the first message that name a chat in the list
+SHOWN_OUTPUT = 2000  # characters of a tool's output sent back with a saved chat
 
 
 def make_app(chat: SupportsChatGetResponse | None = None, server: object = None) -> Starlette:
@@ -23,7 +27,8 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
 
     Input: the chat model's client (the configured one if None) and an MCP client to use
     instead of starting `ai-act serve` (for tests).
-    Output: a Starlette app with the page at "/" and the chat at "/chat".
+    Output: a Starlette app with the page at "/", the chat at "/chat", and the saved chats
+    at "/chats" and "/chats/{chat}".
     Why: one agent, so one MCP server, serves every chat; each chat keeps its own
     conversation, so follow-ups work per browser chat, and chats answer side by side.
     """
@@ -34,10 +39,18 @@ def make_app(chat: SupportsChatGetResponse | None = None, server: object = None)
         async with open_agent(chat or chat_client(), server) as agent:
             app.state.agent = agent
             app.state.conversations = {}  # chat id -> (Conversation, its lock)
+            app.state.answering = {}  # chat id -> the question being answered, its calls so far
+            app.state.turns = set()  # the running turns, held until they finish
             yield
 
     return Starlette(
-        routes=[Route("/", page), Route("/chat", reply, methods=["POST"])], lifespan=lifespan
+        routes=[
+            Route("/", page),
+            Route("/chat", reply, methods=["POST"]),
+            Route("/chats", chat_list),
+            Route("/chats/{chat}", saved_chat),
+        ],
+        lifespan=lifespan,
     )
 
 
@@ -52,6 +65,38 @@ async def page(request: Request) -> HTMLResponse:
     return HTMLResponse(PAGE.read_text(encoding="utf-8").replace("{{NOTICE}}", NOTICE))
 
 
+async def chat_list(request: Request) -> JSONResponse:
+    """List the saved chats, the newest first.
+
+    Input: the browser's request.
+    Output: JSON list of {"id", "time", "title"}.
+    Why: the sidebar shows every chat after a refresh or a restart, not only this tab's.
+    """
+    return JSONResponse(web_chats())
+
+
+async def saved_chat(request: Request) -> JSONResponse:
+    """Send back one chat's turns as the audit log holds them.
+
+    Input: the browser's request, with the chat's id in the path.
+    Output: JSON list of turns (see audit_log.session_turns), each tool output cut to
+    SHOWN_OUTPUT characters. A question still being answered comes last, as
+    {"question", "answering": true, "tool_calls": the calls so far}.
+    Why: the page draws a reopened chat as it looked, with its tools, answers and sources,
+    and a chat opened while it answers shows its question until the answer is ready; the
+    page shows only the start of a tool's output, so the rest is not sent.
+    """
+    chat = request.path_params["chat"]
+    turns = session_turns(chat)
+    if pending := request.app.state.answering.get(chat):
+        turns.append(pending | {"answering": True, "tool_calls": list(pending["tool_calls"])})
+    for turn in turns:
+        turn["tool_calls"] = [
+            call | {"output": call.get("output", "")[:SHOWN_OUTPUT]} for call in turn["tool_calls"]
+        ]
+    return JSONResponse(turns)
+
+
 async def reply(request: Request) -> StreamingResponse:
     """Answer one message, sending each tool call as it finishes and then the turn.
 
@@ -59,30 +104,47 @@ async def reply(request: Request) -> StreamingResponse:
     Output: a stream of JSON lines: {"tool": a tool call's record} for each call, then
     {"turn": the turn from Conversation.ask}, or {"error": a short message}.
     Why: the user sees which tools the agent is using while it works, as in any chat that
-    shows its steps, and the answer only appears once its citations are checked.
+    shows its steps, and the answer only appears once its citations are checked. The chat's
+    id is its session id in the audit log; a chat this app has not seen since it started is
+    noted as a web chat and carried on from its saved turns, if it has any. The turn runs on
+    its own, so it finishes and is logged even if the page is closed or refreshed.
     """
     body = await request.json()
-    state = request.app.state
-    if body["chat"] not in state.conversations:
-        state.conversations[body["chat"]] = (Conversation(state.agent), asyncio.Lock())
-    talk, one_at_a_time = state.conversations[body["chat"]]
+    state, chat = request.app.state, body["chat"]
+    if chat not in state.conversations:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        log_web_chat(chat, now, body["message"].strip()[:TITLE_LENGTH])
+        talk = Conversation(state.agent, session_id=chat, earlier=session_turns(chat))
+        state.conversations[chat] = (talk, asyncio.Lock())
+    talk, one_at_a_time = state.conversations[chat]
     events: asyncio.Queue = asyncio.Queue()
 
     async def answer() -> None:
         """Run the turn and put its events on the queue, ending with None."""
         async with one_at_a_time:  # other chats run alongside; this chat waits its turn
-            talk.trace.on_call = lambda call: events.put_nowait({"tool": call})
+            pending = {"question": body["message"], "tool_calls": []}
+            state.answering[chat] = pending
+
+            def on_call(call: dict) -> None:
+                pending["tool_calls"].append(call)
+                events.put_nowait({"tool": call})
+
+            talk.trace.on_call = on_call
             try:
                 events.put_nowait({"turn": await talk.ask(body["message"])})
             except Exception as error:  # noqa: BLE001 - the audit log keeps the details
                 events.put_nowait({"error": f"That question failed ({type(error).__name__})."})
+            finally:
+                state.answering.pop(chat, None)
         events.put_nowait(None)
+
+    turn = asyncio.create_task(answer())
+    state.turns.add(turn)  # the loop holds tasks weakly; a closed page must not drop this one
+    turn.add_done_callback(state.turns.discard)
 
     async def stream() -> AsyncIterator[str]:
         """Send the queued events as JSON lines until the turn is done."""
-        task = asyncio.create_task(answer())
         while (event := await events.get()) is not None:
             yield json.dumps(event, ensure_ascii=False) + "\n"
-        await task
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")

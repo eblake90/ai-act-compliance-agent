@@ -159,7 +159,8 @@
   </div>
 </main>
 <script>
-// Chats live in this tab only; the server keeps each chat's conversation by its id.
+// The server keeps every chat by its id, in the audit log, so the chat list and each
+// chat come back after a refresh or a restart; the open chat's id is in the address.
 // Each chat answers on its own: while one works, the others can be read and asked.
 const IDEAS = [
   "Is emotion recognition at work allowed?",
@@ -167,7 +168,7 @@ const IDEAS = [
   "What must a deployer of a high-risk AI system do?",
   "When do the rules for general-purpose AI models apply?",
 ];
-const chats = [];
+let chats = [];
 let current = null;
 const log = document.getElementById("log");
 const input = document.getElementById("input");
@@ -346,7 +347,13 @@ function updateSend() {
 
 function render() {
   updateSend();
-  if (!current || !current.items.length) return showEmpty();
+  if (!current) return showEmpty();
+  if (!current.items.length && !current.pending) {
+    if (!chats.includes(current)) return showEmpty();
+    log.replaceChildren(element("p", "removed",
+      "This chat's question was not answered: ai-act web stopped while it was working. Please ask again."));
+    return;
+  }
   log.replaceChildren();
   for (const item of current.items) {
     if (item.user) showUser(item.user);
@@ -368,17 +375,69 @@ function renderChats() {
   for (const chat of chats) {
     const state = (chat === current ? " active" : "") + (chat.pending ? " answering" : "");
     const link = element("button", "chat-link" + state, chat.title);
-    link.onclick = () => { current = chat; renderChats(); render(); input.focus(); };
+    link.onclick = () => openChat(chat);
     list.append(link);
   }
 }
 
+// A saved turn as the page draws it: the question, then the answer or the error. A
+// question the server is still answering becomes the chat's pending turn.
+function savedItems(chat, turns) {
+  chat.items = [];
+  chat.pending = null;
+  for (const turn of turns) {
+    chat.items.push({user: turn.question});
+    if (turn.answering) chat.pending = {calls: turn.tool_calls};
+    else if (turn.answer === null) chat.items.push({error: "That question failed. Please ask again."});
+    else chat.items.push({calls: turn.tool_calls, turn});
+  }
+}
+
+// Fetch a chat from the server; while it is still answering (in a tab that was refreshed
+// or closed), fetch it again every 2 seconds until the answer is there.
+async function fetchChat(chat) {
+  try {
+    const response = await fetch("/chats/" + encodeURIComponent(chat.id));
+    savedItems(chat, await response.json());
+  } catch (error) {
+    chat.items = [{error: "This chat could not be opened. Is ai-act web still running?"}];
+    chat.pending = null;
+  }
+  if (chat.pending) setTimeout(() => fetchChat(chat), 2000);
+  renderChats();
+  if (chat === current) render();
+}
+
+async function openChat(chat) {
+  current = chat;
+  history.replaceState(null, "", "#" + chat.id);
+  renderChats();
+  if (!chat.items) {
+    log.replaceChildren(element("div", "working", "Opening this chat"));
+    await fetchChat(chat);
+  } else render();
+  input.focus();
+}
+
+async function loadChats() {
+  try {
+    const response = await fetch("/chats");
+    chats = (await response.json()).map((chat) => ({...chat, items: null, pending: null}));
+  } catch (error) {
+    chats = [];
+  }
+  renderChats();
+  const open = chats.find((chat) => "#" + chat.id === location.hash);
+  if (open) openChat(open);
+}
+
 async function ask(text) {
   text = text.trim();
-  if (!text || (current && current.pending)) return;
+  if (!text || (current && (current.pending || !current.items))) return;
   if (!current) {
     current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: [], pending: null};
     chats.unshift(current);
+    history.replaceState(null, "", "#" + current.id);
   }
   const chat = current;  // the answer belongs to this chat, even if the user switches away
   input.value = ""; input.style.height = "auto";
@@ -425,7 +484,8 @@ input.addEventListener("keydown", (event) => {
 });
 send.onclick = () => ask(input.value);
 document.getElementById("new").onclick = () => {
-  current = null; renderChats(); render(); input.focus();
+  current = null; history.replaceState(null, "", location.pathname);
+  renderChats(); render(); input.focus();
 };
 // Appearance: "system" follows the computer's light or dark setting, live (CSS
 // color-scheme); the choice is kept in this browser.
@@ -442,6 +502,7 @@ for (const button of document.querySelectorAll("#theme button")) {
 }
 setTheme(localStorage.getItem("theme") || "system");
 showEmpty();
+loadChats();
 input.focus();
 </script>
 </body>

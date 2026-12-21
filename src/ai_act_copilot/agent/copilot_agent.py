@@ -1,7 +1,7 @@
 """The compliance agent: a chat model that answers on the EU AI Act through our MCP server's tools."""
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from time import perf_counter
@@ -10,7 +10,9 @@ from agent_framework import (
     Agent,
     AgentResponse,
     FunctionInvocationContext,
+    InMemoryHistoryProvider,
     MCPStdioTool,
+    Message,
     SupportsChatGetResponse,
     add_usage_details,
 )
@@ -135,18 +137,50 @@ async def open_agent(
 class Conversation:
     """One conversation with the agent: its memory and the trace of its tool calls."""
 
-    def __init__(self, agent: Agent, on_tool_call: Callable[[dict], None] | None = None) -> None:
-        """Start a conversation with an empty memory and an empty trace.
+    def __init__(
+        self,
+        agent: Agent,
+        on_tool_call: Callable[[dict], None] | None = None,
+        *,
+        session_id: str | None = None,
+        earlier: Sequence[dict] = (),
+    ) -> None:
+        """Start a conversation, new or carried on from turns it had before.
 
-        Input: the agent from open_agent(), and a function to call after each tool call
-        (optional).
+        Input: the agent from open_agent(), a function to call after each tool call
+        (optional), the session id to use (a new one if None) and the conversation's earlier
+        turns, as audit_log.session_turns returns them (none for a new conversation).
         Output: none.
         Why: the session holds the questions, the tool results and the replies so far, so a
         follow-up such as "and if we are only the deployer?" is read against them.
         """
         self.agent = agent
-        self.session = agent.create_session()
+        self.session = agent.create_session(session_id=session_id)
         self.trace = ToolTrace(on_tool_call)
+        self._remember(earlier)
+
+    def _remember(self, earlier: Sequence[dict]) -> None:
+        """Give the conversation back the turns it had before the app was restarted.
+
+        Input: the earlier turns, each with "question", "answer" (None if it failed) and
+        "tool_calls".
+        Output: none; each answered question and its answer join the session's memory, and
+        every tool call joins the trace.
+        Why: a reopened chat goes on where it stopped. A follow-up is read against the earlier
+        answers and may cite what the earlier tools showed. The model gets the answers back,
+        not the tools' full outputs, which keeps a long chat's memory small.
+        """
+        messages = []
+        for turn in earlier:
+            self.trace.calls.extend(turn["tool_calls"])
+            if turn["answer"]:
+                messages += [
+                    Message("user", [turn["question"]]),
+                    Message("assistant", [turn["answer"]]),
+                ]
+        if messages:
+            source = InMemoryHistoryProvider.DEFAULT_SOURCE_ID
+            self.session.state.setdefault(source, {})["messages"] = messages
 
     async def ask(self, question: str) -> dict:
         """Answer one message of the conversation and write the turn to the audit log.

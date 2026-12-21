@@ -1,11 +1,13 @@
 import asyncio
 import contextlib
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from starlette.testclient import TestClient
 
+from ai_act_copilot.audit_log import log_turn, log_web_chat
 from ai_act_copilot.config import NOTICE
 from ai_act_copilot.interface import web_chat
 
@@ -22,13 +24,15 @@ def app(monkeypatch):
     """Stand in for the agent and its conversations; record each message per conversation."""
     started = []
     other_chat_started = asyncio.Event()
+    released = []  # "hold" answers once the test appends to this
 
     @contextlib.asynccontextmanager
     async def fake_open_agent(chat, server):
         yield "agent"
 
     class FakeConversation:
-        def __init__(self, agent):
+        def __init__(self, agent, *, session_id, earlier):
+            self.session_id, self.earlier = session_id, earlier
             self.messages = []
             self.trace = type("Trace", (), {"on_call": None})()
             started.append(self)
@@ -42,11 +46,14 @@ def app(monkeypatch):
                 other_chat_started.set()
             self.messages.append(message)
             self.trace.on_call(CALL)
+            while message == "hold" and not released:
+                await asyncio.sleep(0.01)
             return TURN
 
     monkeypatch.setattr(web_chat, "open_agent", fake_open_agent)
     monkeypatch.setattr(web_chat, "Conversation", FakeConversation)
     with TestClient(web_chat.make_app(chat="client")) as client:
+        client.release = lambda: released.append(True)
         yield client, started
 
 
@@ -101,3 +108,54 @@ def test_two_chats_answer_at_the_same_time(app):
 
     assert events(first.result())[-1] == {"turn": TURN}
     assert events(second.result())[-1] == {"turn": TURN}
+
+
+def test_first_message_lists_the_chat_under_its_start(app):
+    client, _ = app
+
+    client.post(
+        "/chat", json={"chat": "a", "message": "  What does Article 50 require of chatbots?"}
+    )
+
+    [chat] = client.get("/chats").json()
+    assert chat["id"] == "a" and chat["title"] == "What does Article 50 require of chatbots"
+
+
+def test_saved_chat_reopens_with_its_turns_and_goes_on_after_a_restart(app):
+    client, started = app
+    log_web_chat("old", "2026-12-20T08:00:00+00:00", "Chatbot duties?")
+    call = CALL | {"output": "x" * 5000}
+    log_turn(
+        {"time": "t", "session": "old", "question": "Chatbot duties?", "seconds": 1.0}
+        | TURN
+        | {"tool_calls": [call]}
+    )
+
+    [turn] = client.get("/chats/old").json()
+    client.post("/chat", json={"chat": "old", "message": "And for deployers?"})
+
+    assert turn["question"] == "Chatbot duties?" and turn["answer"] == TURN["answer"]
+    assert turn["tool_calls"][0]["output"] == "x" * web_chat.SHOWN_OUTPUT
+    [talk] = started
+    assert talk.session_id == "old" and talk.messages == ["And for deployers?"]
+    assert [earlier["question"] for earlier in talk.earlier] == ["Chatbot duties?"]
+    assert len(talk.earlier[0]["tool_calls"][0]["output"]) == 5000  # the agent gets it whole
+
+
+def test_chat_opened_while_answering_shows_its_question_and_calls_so_far(app):
+    client, _ = app
+
+    with ThreadPoolExecutor(1) as pool:
+        answered = pool.submit(client.post, "/chat", json={"chat": "a", "message": "hold"})
+        for _ in range(200):  # until the turn has started
+            if (turns := client.get("/chats/a").json()) and turns[-1].get("tool_calls"):
+                break
+            time.sleep(0.01)
+        [chat] = client.get("/chats").json()
+        client.release()
+        answered.result()
+    after = client.get("/chats/a").json()
+
+    assert chat["title"] == "hold"
+    assert turns == [{"question": "hold", "answering": True, "tool_calls": [CALL | {"output": ""}]}]
+    assert after == []  # the question is no longer pending (the fake logs no turn)

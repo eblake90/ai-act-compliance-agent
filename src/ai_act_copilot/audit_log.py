@@ -1,4 +1,7 @@
-"""The audit log: every chat turn and every MCP tool call, kept in one SQLite database."""
+"""The audit log: every chat turn and every MCP tool call, kept in one SQLite database.
+
+The web chat reads its chats back from it too, so they outlast a refresh or a restart.
+"""
 
 import json
 import sqlite3
@@ -38,6 +41,11 @@ TABLES = {
         output TEXT NOT NULL,
         failed INTEGER NOT NULL,
         seconds REAL NOT NULL""",
+    # which sessions are web chats, and the title each shows in the chat list
+    "web_chats": """
+        session TEXT PRIMARY KEY,
+        time TEXT NOT NULL,
+        title TEXT NOT NULL""",
 }
 
 
@@ -90,6 +98,79 @@ def log_mcp_call(call: dict) -> None:
     """
     with closing(connect()) as db, db:
         _insert(db, "mcp_calls", call)
+
+
+def log_web_chat(session: str, time: str, title: str) -> None:
+    """Note that a session is a web chat, with the title its chat list shows.
+
+    Input: the chat's session id, when it started and its title.
+    Output: none; a chat already noted is left as it is.
+    Why: the turns alone cannot tell a web chat from a terminal chat or an evaluation run,
+    and the web chat lists only its own chats.
+    """
+    with closing(connect()) as db, db:
+        db.execute(
+            "INSERT OR IGNORE INTO web_chats (session, time, title) VALUES (?, ?, ?)",
+            (session, time, title),
+        )
+
+
+def web_chats() -> list[dict]:
+    """List the web chats, the newest first.
+
+    Input: none.
+    Output: each chat's "id" (its session id), "time" it started and "title".
+    Why: the chat page shows them in its sidebar after a refresh or a restart.
+    """
+    with closing(connect()) as db:
+        rows = db.execute(
+            "SELECT session, time, title FROM web_chats ORDER BY time DESC, rowid DESC"
+        )
+        return [{"id": session, "time": time, "title": title} for session, time, title in rows]
+
+
+def session_turns(session: str) -> list[dict]:
+    """Read back the turns of one session, in order, each with its tool calls.
+
+    Input: the session id.
+    Output: each turn's "time", "question", "answer" (None if it failed), "error", "sources",
+    "removed_citations" and "tool_calls" (each with tool, arguments, output, failed and
+    seconds), as Conversation.ask returned them; [] for an unknown session.
+    Why: a chat reopened after a refresh shows what was said, and the agent picks up where
+    it stopped. The log is the one record of the conversation, so nothing is kept twice.
+    """
+    with closing(connect()) as db:
+        db.row_factory = sqlite3.Row
+        turns = db.execute(
+            "SELECT id, time, question, answer, error, sources, removed_citations FROM turns "
+            "WHERE session = ? ORDER BY id",
+            (session,),
+        ).fetchall()
+        return [
+            {
+                "time": turn["time"],
+                "question": turn["question"],
+                "answer": turn["answer"],
+                "error": turn["error"],
+                "sources": json.loads(turn["sources"] or "[]"),
+                "removed_citations": json.loads(turn["removed_citations"] or "[]"),
+                "tool_calls": [
+                    {
+                        "tool": call["tool"],
+                        "arguments": json.loads(call["arguments"]),
+                        "output": call["output"],
+                        "failed": bool(call["failed"]),
+                        "seconds": call["seconds"],
+                    }
+                    for call in db.execute(
+                        "SELECT tool, arguments, output, failed, seconds FROM agent_tool_calls "
+                        "WHERE turn_id = ? ORDER BY position",
+                        (turn["id"],),
+                    )
+                ],
+            }
+            for turn in turns
+        ]
 
 
 def _insert(db: sqlite3.Connection, table: str, row: dict) -> int:

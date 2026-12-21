@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import closing
 
 import pytest
@@ -135,6 +136,39 @@ def test_follow_up_sees_the_earlier_turn():
 
     follow_up = " ".join(message.text for message in chat.calls[1][0])
     assert "recommends credit limits" in follow_up and "only the deployer" in follow_up
+
+
+def test_reopened_conversation_goes_on_from_its_earlier_turns(searched):
+    chat = ScriptedChat("As said, it is banned [Article 5(1), consolidated].")
+    earlier = [
+        {
+            "question": "Is social scoring banned?",
+            "answer": "Yes [Article 5(1), consolidated].",
+            "tool_calls": [
+                {
+                    "tool": "search_ai_act",
+                    "arguments": {"query": "social scoring"},
+                    "output": json.dumps({"results": [HIT]}),
+                    "failed": False,
+                    "seconds": 0.4,
+                }
+            ],
+        },
+        {"question": "And fines?", "answer": None, "tool_calls": []},
+    ]
+
+    async def run():
+        async with Client(server) as client, open_agent(chat, client) as agent:
+            talk = Conversation(agent, session_id="chat-1", earlier=earlier)
+            return await talk.ask("Remind me why?")
+
+    turn = asyncio.run(run())
+
+    sent = [message.text for message in chat.calls[0][0]]
+    assert "Is social scoring banned?" in sent and "Yes [Article 5(1), consolidated]." in sent
+    assert "And fines?" not in sent  # a failed turn has no answer to remember
+    assert turn["session"] == "chat-1" and turn["tool_calls"] == []
+    assert turn["removed_citations"] == []  # an earlier turn's tool showed Article 5
 
 
 def test_tool_calls_are_capped_and_errors_passed_on_in_full():
