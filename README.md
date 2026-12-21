@@ -4,11 +4,13 @@ An EU AI Act compliance copilot: agentic RAG over Regulation (EU) 2024/1689, exp
 
 ## Architecture
 
-[docs/architecture_diagram.html](docs/architecture_diagram.html) is an interactive map of the pipeline, from the Act on EUR-Lex to the cited answer. GitHub shows only its source, so download the file and open it in a browser.
+![The pipeline, from the Act on EUR-Lex to the cited answer](docs/architecture_diagram.png)
+
+The picture is a still of [docs/architecture_diagram.html](docs/architecture_diagram.html), an interactive map of the pipeline, from the Act on EUR-Lex to the cited answer. GitHub shows only its source, so download the file and open it in a browser to click through each part.
 
 ## Quick start
 
-On a fresh machine with conda and git:
+On a fresh machine with conda and git (Python 3.12; one dependency does not support 3.13 yet):
 
 ```bash
 git clone https://github.com/eblake90/ai-act-compliance-agent.git
@@ -210,7 +212,7 @@ Once both runs are saved, each command also writes the report, [evaluation/resul
 | Source | Publications Office Cellar, both versions | the same official documents as EUR-Lex, without its bot check; only the Official Journal text is authentic |
 | Embeddings | `bge-small-en-v1.5` through FastEmbed, on the CPU | runs locally, so the Act and the questions never leave the machine to be embedded |
 | Vector store | ChromaDB, on disk | free, no server to run, keeps metadata filters (version, unit type, number) beside the vectors |
-| Ingestion glue | LlamaIndex | one interface over the embedding model and the store |
+| RAG framework | LlamaIndex | builds the index at ingestion and runs the vector search with its metadata filters; one interface over the embedding model and ChromaDB |
 | Keyword search | BM25 (`bm25s`), fused with the vectors by reciprocal rank | article and point numbers are matched exactly and legal terms by their word stem, which embeddings can miss |
 | Re-ranking | `ms-marco-MiniLM-L-6-v2` cross-encoder, local | reads the question and each passage together, so the best five are chosen more carefully |
 | Tools | official MCP Python SDK, over stdio | typed inputs and outputs that any MCP client can use; no port to open |
