@@ -134,10 +134,10 @@ The database is git-ignored, since it holds what users typed.
 ## Measure retrieval
 
 ```bash
-python -m ai_act_copilot.evaluation
+python -m ai_act_copilot.evaluation.retrieval_evaluation
 ```
 
-This searches the index with the questions in `evaluation/retrieval_questions.json` and prints the rank of the first expected citation and the best score for each question. See [docs/decisions.md](docs/decisions.md#retrieval-and-answers) for how the numbers were used.
+This searches the index with the questions in `evaluation/test_questions/retrieval_questions.json` and prints the rank of the first expected citation and the best score for each question. See [docs/decisions.md](docs/decisions.md#retrieval-and-answers) for how the numbers were used.
 
 ## Tests
 

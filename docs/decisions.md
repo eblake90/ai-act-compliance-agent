@@ -136,7 +136,7 @@ Filters on version, unit type and number are exact metadata filters applied to b
 
 ### Tuning and checking
 
-`evaluation/retrieval_questions.json` holds 22 questions with the citations that answer them, written from the Act's text, and 14 questions it does not answer. Each set is split in half. Settings were chosen by looking at the tuning half only (q01 to q11, q23 to q29). The checking half (q12 to q22, q30 to q36) is reported next to it but was not used to choose a setting. No rule in the code is written for a test question.
+`evaluation/test_questions/retrieval_questions.json` holds 22 questions with the citations that answer them, written from the Act's text, and 14 questions it does not answer. Each set is split in half. Settings were chosen by looking at the tuning half only (q01 to q11, q23 to q29). The checking half (q12 to q22, q30 to q36) is reported next to it but was not used to choose a setting. No rule in the code is written for a test question.
 
 ### What each search step adds
 

@@ -1,4 +1,4 @@
-from ai_act_copilot.evaluation import (
+from ai_act_copilot.evaluation.retrieval_evaluation import (
     first_rank,
     gate_counts,
     score_gap,

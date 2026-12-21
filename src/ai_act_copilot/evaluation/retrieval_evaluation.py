@@ -7,7 +7,7 @@ from pathlib import Path
 from ai_act_copilot.rag.answer import DECLINE_BELOW
 from ai_act_copilot.rag.search import search
 
-QUESTIONS = Path("evaluation/retrieval_questions.json")
+QUESTIONS = Path("evaluation/test_questions/retrieval_questions.json")
 DEPTH = 20  # how far down the hits we look for the expected citation
 
 
