@@ -20,6 +20,9 @@ dependencies = [
     "openai>=3.73",
     "PyStemmer>=3.2.1",
     "python-dotenv>=1.2",
+    "reportlab>=4.2",
+    "starlette>=1.11",
+    "uvicorn>=0.58",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +33,9 @@ ai-act = "ai_act_copilot.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+ai_act_copilot = ["interface/*.html"]
 
 [tool.ruff]
 line-length = 100

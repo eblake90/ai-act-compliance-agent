@@ -6,22 +6,38 @@ import logging
 import textwrap
 from collections.abc import Callable
 
+import uvicorn
 from agent_framework import SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
-from ai_act_copilot.config import VERSIONS
-from ai_act_copilot.ingestion.index import run_ingestion
+from ai_act_copilot.config import NOTICE, VERSIONS, WEB_HOST
+from ai_act_copilot.evaluation import retrieval_evaluation
+from ai_act_copilot.evaluation.agent_evaluation import (
+    BARE_RESULTS,
+    RESULTS,
+    all_conversations,
+    bare_agent,
+    hold_bare,
+    run,
+    save,
+    summarise,
+    wrong_key_facts,
+)
+from ai_act_copilot.evaluation.evaluation_report import write_report
+from ai_act_copilot.ingestion.index import missing_index, run_ingestion
+from ai_act_copilot.interface.web_chat import make_app
 from ai_act_copilot.mcp_server import copilot_server
 from ai_act_copilot.rag.answer import answer
-from ai_act_copilot.rag.citations import tag
+from ai_act_copilot.rag.citations import paste_quotes, tag
 from ai_act_copilot.rag.search import UNIT_TYPES
 
 log = logging.getLogger(__name__)
 
-# Shown before any generated text, so the reader knows it comes from an AI system.
-NOTICE = "AI assistant for the EU AI Act. Answers are preliminary and not legal advice."
 PREVIEW_LINES = 4  # lines of cited text shown under each source; the result holds it all
 QUIT = {"exit", "quit"}
+# how a provision the agent shows word for word is set out in the terminal
+QUOTE_FRAME = "\n--- {citation}, exact text ---\n{text}\n---"
+WEB_PORT = 8000
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -43,6 +59,12 @@ def main(argv: list[str] | None = None) -> None:
     ask_parser.add_argument("--number", help='search one article or annex only, such as "6"')
     commands.add_parser("serve", help="run the MCP server on stdin and stdout")
     commands.add_parser("chat", help="talk to the compliance agent")
+    commands.add_parser("web", help="talk to the compliance agent in the browser")
+    eval_parser = commands.add_parser("eval", help="score search and the agent on every set")
+    eval_parser.add_argument("--bare", action="store_true", help="score the chat model alone")
+    eval_parser.add_argument(
+        "--report", action="store_true", help="only rewrite the report from the saved results"
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -51,6 +73,9 @@ def main(argv: list[str] | None = None) -> None:
     # the chat marks a failed tool call itself and the audit log keeps its error; the framework
     # would also log each one, in the middle of the conversation
     logging.getLogger("agent_framework").setLevel(logging.CRITICAL)
+    no_index_needed = args.command == "ingest" or getattr(args, "report", False)
+    if not no_index_needed and (problem := missing_index()):
+        raise SystemExit(f"ai-act {args.command}: {problem}")
     try:
         if args.command == "ingest":
             ingest()
@@ -60,6 +85,10 @@ def main(argv: list[str] | None = None) -> None:
             copilot_server.main()
         elif args.command == "chat":
             chat()
+        elif args.command == "web":
+            web()
+        elif args.command == "eval":
+            report() if args.report else evaluate(args.bare)
     except Exception:
         log.exception("ai-act %s failed", args.command)
         raise SystemExit(1) from None
@@ -170,12 +199,12 @@ def show_turn(turn: dict) -> None:
     """Print the agent's answer, its sources and any citation the check removed.
 
     Input: a turn from Conversation.ask.
-    Output: none; prints the answer, each source's tag with the start of its text, and the
-    removed citations.
+    Output: none; prints the answer, with the Act's exact text where it shows a provision,
+    each source's tag with the start of its text, and the removed citations.
     Why: a reader can check every claim against the Act's own words, and sees what the check
     took out.
     """
-    print(f"\nCopilot: {turn['answer']}")
+    print(f"\nCopilot: {paste_quotes(turn['answer'], turn['sources'], QUOTE_FRAME)}")
     if turn["sources"]:
         print("\nSources:")
         for source in turn["sources"]:
@@ -185,6 +214,111 @@ def show_turn(turn: dict) -> None:
         print("\nRemoved (no tool showed it, or the Act does not hold it):")
         for citation in turn["removed_citations"]:
             print(f"[{citation}]")
+
+
+def web() -> None:
+    """Serve the web chat on this computer until stopped with Ctrl-C.
+
+    Input: none.
+    Output: none; the chat is at http://127.0.0.1:8000. Exits with code 1 and a one-line
+    message if no LLM key is set.
+    Why: a chat page that looks like the chat apps people already use needs no training;
+    it listens on this computer only (WEB_HOST), because it has no login. In a container
+    WEB_HOST opens it to the host, which publishes it on its own 127.0.0.1 only.
+    """
+    try:
+        client = chat_client()
+    except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
+        raise SystemExit(f"ai-act web: {error}") from None
+    print(f"Open http://127.0.0.1:{WEB_PORT} in your browser. Stop with Ctrl-C.")
+    uvicorn.run(make_app(client), host=WEB_HOST, port=WEB_PORT, log_level="warning")
+
+
+def evaluate(bare: bool) -> None:
+    """Run every evaluation set: search alone first, then the agent's conversations.
+
+    Input: whether to score the bare chat model (no tools) instead of the agent.
+    Output: none; prints the retrieval table and summary, then one line per conversation as
+    it finishes and a summary per half (tune, check and hard), saves every answer with its
+    score to data/eval/ and writes the report once both runs are saved. Exits with code 1
+    and a one-line message if no LLM key is set.
+    Why: one command gives every number in the evaluation report: how well search finds
+    the Act's text (no model, seconds), and the agent's numbers, or with --bare the same
+    model's numbers without the tools. The hard set aims at the agent's weak spots; it has
+    its own half, so its counts never mix with the others. It stops before calling the
+    model if a key fact is not word for word in the Act.
+    """
+    try:
+        client = chat_client()
+    except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
+        raise SystemExit(f"ai-act eval: {error}") from None
+    print("Retrieval: search alone, no model")
+    retrieval_evaluation.main()
+    print("\nThe model alone" if bare else "\nThe agent")
+    conversations = all_conversations()
+    wrong = wrong_key_facts(conversations)
+    if wrong:
+        raise SystemExit("ai-act eval: key facts not in the Act:\n" + "\n".join(wrong))
+    results, turns = asyncio.run(_evaluate(client, conversations, bare))
+    for half, counts in summarise(results).items():
+        print(f"{half}: " + ", ".join(f"{name} {value}" for name, value in counts.items()))
+    save(results, turns, BARE_RESULTS if bare else RESULTS)
+    report()
+
+
+def report() -> None:
+    """Write the evaluation report from the saved results, without calling the model.
+
+    Input: none.
+    Output: none; prints the paths of the Markdown and PDF files, or what is still missing.
+    Why: the agent and the model alone are run by two commands, so the first of them on a
+    fresh clone cannot write the comparison yet, and says which command comes next.
+    """
+    try:
+        print("Report: " + ", ".join(str(path) for path in write_report()))
+    except RuntimeError as error:
+        print(f"No report written: {error}.")
+
+
+async def _evaluate(
+    client: SupportsChatGetResponse, conversations: list[dict], bare: bool
+) -> tuple[list[dict], list[list[dict]]]:
+    """Run the conversations through the agent, or through the bare model.
+
+    Input: the chat model's client, the conversations and whether to use the bare model.
+    Output: the scores and each conversation's turns.
+    Why: the agent needs the MCP server running for the whole run; the bare model needs none.
+    """
+    if bare:
+        return await run(bare_agent(client), conversations, show_result, talk=hold_bare)
+    async with open_agent(client) as agent:
+        return await run(agent, conversations, show_result)
+
+
+def show_result(result: dict) -> None:
+    """Print one conversation's score on one line.
+
+    Input: a score from agent_evaluation.score.
+    Output: none; prints id, half, outcome, the two source and tool checks ("-" when not
+    expected), key facts found out of all, tool calls, removed citations, seconds and tokens.
+    Why: a long run shows progress, and a failed check is visible at once.
+    """
+
+    def mark(check: bool | None) -> str:
+        """Write a check as yes, no or "-" when it does not apply."""
+        return "-" if check is None else ("yes" if check else "no")
+
+    outcome = "declined" if result["declined"] else "answered"
+    facts = len(result["key_facts_found"]) + len(result["key_facts_missed"])
+    print(
+        f"{result['id']} {result['half']:5} {outcome:8} "
+        f"{'right' if result['right_outcome'] else 'WRONG':5} | "
+        f"cites expected {mark(result['cites_expected']):3} | "
+        f"fitting tool {mark(result['fitting_tool']):3} | "
+        f"key facts {len(result['key_facts_found'])}/{facts} | "
+        f"{len(result['tools'])} tool calls | {len(result['removed'])} removed | "
+        f"{result['seconds']} s | {result['tokens']} tokens"
+    )
 
 
 def preview(text: str, lines: int = PREVIEW_LINES) -> str:

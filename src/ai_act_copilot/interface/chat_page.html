@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Act Copilot</title>
+<style>
+  /* Each colour is light-dark(light value, dark value). color-scheme picks which: "light dark"
+     follows the computer's setting, live; the switch sets it to one of the two. */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#faf9f7, #262624); --side: light-dark(#f1efeb, #1f1e1d);
+    --panel: light-dark(#ffffff, #30302e); --text: light-dark(#23211e, #ece9e4);
+    --muted: light-dark(#77726b, #a39e96); --line: light-dark(#e3e0da, #3d3c39);
+    --user: light-dark(#ebe8e2, #3a3936); --accent: light-dark(#2f5d8a, #8db4dc);
+    --warn: light-dark(#9a5b13, #e0a85c); --bad: light-dark(#a33a2f, #e88b80);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  button, textarea { font: inherit; color: inherit; }
+
+  /* sidebar: new chat and this tab's chats */
+  aside {
+    width: 260px; flex-shrink: 0; background: var(--side); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 14px 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-weight: 600; }
+  .mark {
+    width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--accent); color: var(--panel); font-weight: 700;
+  }
+  .new {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left;
+  }
+  .new:hover, .chat-link:hover { background: var(--user); }
+  .label { color: var(--muted); font-size: 12px; padding: 16px 10px 6px; }
+  #lists { overflow-y: auto; flex: 1; }
+  #runs summary { padding: 16px 10px 6px; font-size: 12px; }
+  .chat-link.wrong::after { content: " ✗"; color: var(--bad); }
+  .chat-link.wrong { color: var(--bad); }
+  .score {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+    padding: 8px 14px; font-size: 14px; color: var(--muted);
+  }
+  .chat-link {
+    display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px;
+    background: transparent; cursor: pointer; text-align: left; font-size: 14px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chat-link.active { background: var(--user); }
+  .chat-link.answering::before { content: "● "; color: var(--muted); animation: dots 1.2s infinite; }
+  .theme { display: flex; gap: 2px; padding: 3px; margin: 8px; border-radius: 9px; background: var(--user); }
+  .theme button {
+    flex: 1; border: 0; border-radius: 7px; padding: 4px 0; font-size: 13px;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .theme button.on { background: var(--panel); color: var(--text); }
+
+  /* conversation */
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #scroll { flex: 1; overflow-y: auto; }
+  .column { max-width: 760px; margin: 0 auto; padding: 24px 20px 12px; }
+  .empty { text-align: center; margin-top: 18vh; }
+  .empty .mark { margin: 0 auto; width: 40px; height: 40px; font-size: 20px; }
+  .empty h1 { font-weight: 500; font-size: 30px; margin: 14px 0 26px; }
+  .ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .idea {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+    padding: 8px 12px; cursor: pointer; font-size: 14px;
+  }
+  .idea:hover { border-color: var(--muted); }
+  .user { display: flex; justify-content: flex-end; margin: 22px 0; }
+  .user div {
+    background: var(--user); padding: 10px 16px; border-radius: 18px; max-width: 80%;
+    white-space: pre-wrap;
+  }
+  .bot { display: flex; gap: 14px; margin: 22px 0; }
+  .bot .mark { margin-top: 2px; flex-shrink: 0; }
+  .body { min-width: 0; flex: 1; }
+  .body p { margin: 0 0 12px; }
+  .body ul, .body ol { margin: 0 0 12px; padding-left: 22px; }
+  .cite {
+    display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin: 0 2px;
+    border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--accent);
+    white-space: nowrap;
+  }
+  details.steps, details.sources {
+    border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; background: var(--panel);
+  }
+  details summary { cursor: pointer; padding: 7px 12px; color: var(--muted); font-size: 14px; }
+  .step { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 12px; }
+  .step:last-child { padding-bottom: 9px; }
+  .step.failed { color: var(--bad); }
+  .source { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+  .source a { color: var(--accent); font-size: 13px; }
+  .source .text { color: var(--muted); white-space: pre-wrap; }
+  .quote { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; background: var(--panel); }
+  .quote-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px;
+  }
+  .quote-bar button {
+    border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px; font-size: 13px;
+    background: transparent; cursor: pointer;
+  }
+  .quote-bar button:hover { border-color: var(--muted); }
+  .quote-bar a { color: var(--accent); margin-left: auto; }
+  .quote pre { margin: 0; padding: 10px 12px; white-space: pre-wrap; font-family: inherit; font-size: 15px; line-height: 1.6; }
+  .quote pre.folded { max-height: 16em; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+  .quote .more {
+    display: block; width: 100%; border: 0; border-top: 1px solid var(--line); padding: 5px 12px;
+    background: transparent; color: var(--accent); font-size: 13px; text-align: left; cursor: pointer;
+  }
+  .removed { color: var(--warn); font-size: 14px; margin: 0 0 12px; }
+  .working { color: var(--muted); font-size: 14px; }
+  .working::after { content: " ..."; animation: dots 1.2s infinite; }
+  @keyframes dots { 50% { opacity: .3; } }
+
+  /* composer */
+  .composer[hidden] { display: none; }
+  .composer { max-width: 760px; width: 100%; margin: 0 auto; padding: 0 20px 10px; }
+  .box {
+    display: flex; align-items: flex-end; gap: 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 20px; padding: 10px 10px 10px 16px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .05);
+  }
+  textarea {
+    flex: 1; border: 0; outline: 0; resize: none; background: transparent;
+    max-height: 200px; padding: 6px 0;
+  }
+  #send {
+    width: 34px; height: 34px; border-radius: 10px; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--panel); font-size: 18px;
+  }
+  #send:disabled { opacity: .35; cursor: default; }
+  .notice { text-align: center; color: var(--muted); font-size: 12px; padding-top: 8px; }
+  @media (max-width: 760px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="mark">§</span>AI Act Copilot</div>
+  <button class="new" id="new">＋ New chat</button>
+  <div id="lists">
+    <div class="label">Chats</div>
+    <div id="chats"></div>
+    <div id="runs"></div>
+  </div>
+  <div class="theme" id="theme" title="Appearance">
+    <button data-choice="system">System</button>
+    <button data-choice="light">Light</button>
+    <button data-choice="dark">Dark</button>
+  </div>
+</aside>
+<main>
+  <div id="scroll"><div class="column" id="log"></div></div>
+  <div class="composer">
+    <div class="box">
+      <textarea id="input" rows="1" placeholder="Ask about the EU AI Act"></textarea>
+      <button id="send" title="Send" disabled>↑</button>
+    </div>
+    <div class="notice">{{NOTICE}}</div>
+  </div>
+</main>
+<script>
+// The server keeps every chat by its id, in the audit log, so the chat list and each
+// chat come back after a refresh or a restart; the open chat's id is in the address.
+// Each chat answers on its own: while one works, the others can be read and asked.
+const IDEAS = [
+  "Is emotion recognition at work allowed?",
+  "Classify an AI system that ranks job applicants",
+  "What must a deployer of a high-risk AI system do?",
+  "When do the rules for general-purpose AI models apply?",
+];
+let chats = [];
+let runs = {};  // the evaluation's conversations, read only: {"agent": [...], "alone": [...]}
+const RUNS = {agent: "Evaluation: the agent", alone: "Evaluation: the model alone"};
+let current = null;
+const log = document.getElementById("log");
+const input = document.getElementById("input");
+const send = document.getElementById("send");
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+}
+
+// A small Markdown subset: paragraphs, lists, bold, code, and citation tags as chips.
+// A list stays open across blank lines, so a numbered list keeps counting.
+function inline(text) {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\[\]]+?, (?:original|consolidated)[^\[\]]*)\]/g, '<span class="cite">$1</span>');
+}
+
+function markdown(text) {
+  const html = [];
+  let paragraph = [], list = null;
+  const flush = () => {
+    if (paragraph.length) html.push("<p>" + paragraph.join("<br>") + "</p>");
+    if (list) {
+      const items = list.items.map((item) => "<li>" + item + "</li>").join("");
+      html.push(`<${list.tag} start="${list.start}">${items}</${list.tag}>`);
+    }
+    paragraph = []; list = null;
+  };
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*([-*]|\d+\.)\s+(.*)$/);
+    if (!line.trim()) { if (!list) flush(); continue; }
+    if (item) {
+      const tag = /\d/.test(item[1]) ? "ol" : "ul";
+      if (paragraph.length || (list && list.tag !== tag)) flush();
+      list = list || {tag, items: [], start: parseInt(item[1]) || 1};
+      list.items.push(inline(item[2]));
+    } else if (list && /^\s+\S/.test(line)) {
+      list.items[list.items.length - 1] += "<br>" + inline(line.trim());  // an item's next line
+    } else {
+      if (list) flush();
+      paragraph.push(inline(line.replace(/^#+\s*/, "")));
+    }
+  }
+  flush();
+  return html.join("");
+}
+
+function scrollDown() {
+  const scroll = document.getElementById("scroll");
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function showEmpty() {
+  log.replaceChildren();
+  const empty = element("div", "empty");
+  empty.append(element("span", "mark", "§"), element("h1", "", "What would you like to know about the EU AI Act?"));
+  const ideas = element("div", "ideas");
+  for (const idea of IDEAS) {
+    const button = element("button", "idea", idea);
+    button.onclick = () => ask(idea);
+    ideas.append(button);
+  }
+  empty.append(ideas);
+  log.append(empty);
+}
+
+function showUser(text) {
+  const row = element("div", "user");
+  row.append(element("div", "", text));
+  log.append(row);
+}
+
+function botRow() {
+  const row = element("div", "bot");
+  const body = element("div", "body");
+  row.append(element("span", "mark", "§"), body);
+  log.append(row);
+  return body;
+}
+
+function stepLine(call) {
+  const args = Object.entries(call.arguments).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+  const line = element("div", "step" + (call.failed ? " failed" : ""),
+    `${call.tool}(${args})  ${call.seconds.toFixed(1)} s${call.failed ? "  failed" : ""}`);
+  line.title = call.output.slice(0, 2000);
+  return line;
+}
+
+// A provision shown word for word, in a box with a copy button on top. A long text starts
+// folded to its first lines, with "Show more" to open it all.
+function quoteBox(citation, text, url) {
+  const box = element("div", "quote");
+  const bar = element("div", "quote-bar");
+  const shown = element("pre", "folded", text);
+  const copy = element("button", "", "Copy");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {  // some browsers refuse the clipboard: copy the selected text instead
+      getSelection().selectAllChildren(shown);
+      if (!document.execCommand("copy")) { copy.textContent = "Selected: press Ctrl+C"; return; }
+    }
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  };
+  bar.append(element("span", "", `${citation} · exact text`));
+  if (url) {
+    const link = element("a", "", "EUR-Lex");
+    link.href = url; link.target = "_blank"; link.rel = "noopener";
+    bar.append(link);
+  }
+  bar.append(copy);
+  const more = element("button", "more", "Show more");
+  more.onclick = () => {
+    more.textContent = shown.classList.toggle("folded") ? "Show more" : "Show less";
+  };
+  box.append(bar, shown, more);
+  requestAnimationFrame(() => {  // once drawn: a text that fits needs no fold
+    if (shown.scrollHeight <= shown.clientHeight + 1) { shown.classList.remove("folded"); more.remove(); }
+  });
+  return box;
+}
+
+function showTurn(body, calls, turn) {
+  body.replaceChildren();
+  if (calls.length) {
+    const steps = element("details", "steps");
+    steps.append(element("summary", "", `Used ${calls.length} tool${calls.length > 1 ? "s" : ""}`));
+    calls.forEach((call) => steps.append(stepLine(call)));
+    body.append(steps);
+  }
+  // A provision the agent shows ({{Article 113, consolidated}}) is set out from the Act's text
+  // the server sent with the sources, never retyped by the model.
+  turn.answer.split(/\{\{([^{}]+)\}\}/).forEach((part, i) => {
+    const source = i % 2 ? turn.sources.find((s) => `${s.citation}, ${s.version}` === part) : null;
+    if (source) return body.append(quoteBox(part, source.text, source.source_url));
+    const answer = element("div");
+    answer.innerHTML = markdown(part);
+    body.append(answer);
+  });
+  if (turn.sources.length) {
+    const sources = element("details", "sources");
+    const name = current && current.run === "alone" ? "Looked up afterwards, not seen by the model" : "Sources";
+    sources.append(element("summary", "", `${name} (${turn.sources.length})`));
+    for (const source of turn.sources) {
+      const card = element("div", "source");
+      card.append(element("strong", "", `${source.citation}, ${source.version}`));
+      if (source.title) card.append(element("span", "", ` · ${source.title}`));
+      const text = source.text.length > 400 ? source.text.slice(0, 400) + " …" : source.text;
+      card.append(element("div", "text", text));
+      if (source.source_url) {
+        const link = element("a", "", "Open on EUR-Lex");
+        link.href = source.source_url; link.target = "_blank"; link.rel = "noopener";
+        card.append(link);
+      }
+      sources.append(card);
+    }
+    body.append(sources);
+  }
+  if (!turn.answer.trim()) body.append(element("p", "removed", "The model sent an empty answer."));
+  if (turn.removed_citations.length) {
+    const why = current && current.run === "alone"
+      ? "Not found in the Act: " : "Removed (no tool showed it, or the Act does not hold it): ";
+    body.append(element("div", "removed", why + turn.removed_citations.map((c) => `[${c}]`).join(" ")));
+  }
+}
+
+function updateSend() {
+  send.disabled = Boolean(current && current.pending) || !input.value.trim();
+}
+
+function render() {
+  updateSend();
+  document.querySelector(".composer").hidden = Boolean(current && current.run);
+  if (!current) return showEmpty();
+  if (!current.items.length && !current.pending) {
+    if (!chats.includes(current)) return showEmpty();
+    log.replaceChildren(element("p", "removed",
+      "This chat's question was not answered: ai-act web stopped while it was working. Please ask again."));
+    return;
+  }
+  log.replaceChildren();
+  if (current.score) log.append(scoreLine(current.score));
+  for (const item of current.items) {
+    if (item.user) showUser(item.user);
+    else if (item.error) botRow().append(element("p", "removed", item.error));
+    else showTurn(botRow(), item.calls, item.turn);
+  }
+  if (current.pending) {
+    const body = botRow();
+    const live = element("div");
+    current.pending.calls.forEach((call) => live.append(stepLine(call)));
+    body.append(live, element("div", "working", "Reading the Act"));
+  }
+  if (current.run) document.getElementById("scroll").scrollTop = 0;  // read from the question down
+  else scrollDown();
+}
+
+// What the evaluation's code found in this conversation's last answer.
+function scoreLine(score) {
+  const facts = score.key_facts_found.length + score.key_facts_missed.length;
+  const parts = [`${score.id}, checked by code: outcome ${score.right_outcome ? "right" : "wrong"}`];
+  if (score.cites_expected !== null) parts.push(`expected article ${score.cites_expected ? "cited" : "not cited"}`);
+  if (facts) parts.push(`key facts ${score.key_facts_found.length} of ${facts}`);
+  if (score.key_facts_missed.length) parts.push("missed " + score.key_facts_missed.map((f) => `“${f}”`).join(", "));
+  parts.push(`${score.seconds.toFixed(1)} s`);
+  return element("div", "score", parts.join(" · "));
+}
+
+function renderChats() {
+  const list = document.getElementById("chats");
+  list.replaceChildren();
+  for (const chat of chats) {
+    const state = (chat === current ? " active" : "") + (chat.pending ? " answering" : "");
+    const link = element("button", "chat-link" + state, chat.title);
+    link.onclick = () => openChat(chat);
+    list.append(link);
+  }
+  document.querySelectorAll("#runs .chat-link").forEach((link) => {
+    link.classList.toggle("active", Boolean(current) && link.dataset.id === current.id);
+  });
+}
+
+// The saved evaluation runs, one folded group each, below the chats.
+function renderRuns() {
+  const groups = document.getElementById("runs");
+  groups.replaceChildren();
+  for (const [run, name] of Object.entries(RUNS)) {
+    if (!runs[run] || !runs[run].length) continue;
+    const group = element("details");
+    group.open = runs[run].some((chat) => "#" + chat.id === location.hash);
+    group.append(element("summary", "", name));
+    for (const chat of runs[run]) {
+      const link = element("button", "chat-link" + (chat.right ? "" : " wrong"), chat.title);
+      link.dataset.id = chat.id; link.title = chat.title;
+      link.onclick = () => openChat(chat);
+      group.append(link);
+    }
+    groups.append(group);
+  }
+}
+
+// A saved turn as the page draws it: the question, then the answer or the error. A
+// question the server is still answering becomes the chat's pending turn.
+function savedItems(chat, turns) {
+  chat.items = [];
+  chat.pending = null;
+  for (const turn of turns) {
+    chat.items.push({user: turn.question});
+    if (turn.answering) chat.pending = {calls: turn.tool_calls};
+    else if (turn.answer === null) chat.items.push({error: "That question failed. Please ask again."});
+    else chat.items.push({calls: turn.tool_calls, turn});
+  }
+}
+
+// Fetch a chat from the server; while it is still answering (in a tab that was refreshed
+// or closed), fetch it again every 2 seconds until the answer is there.
+async function fetchChat(chat) {
+  try {
+    const response = await fetch(chat.run ? "/" + chat.id : "/chats/" + encodeURIComponent(chat.id));
+    const saved = await response.json();
+    if (chat.run) chat.score = saved.score;
+    savedItems(chat, chat.run ? saved.turns : saved);
+  } catch (error) {
+    chat.items = [{error: "This chat could not be opened. Is ai-act web still running?"}];
+    chat.pending = null;
+  }
+  if (chat.pending) setTimeout(() => fetchChat(chat), 2000);
+  renderChats();
+  if (chat === current) render();
+}
+
+async function openChat(chat) {
+  current = chat;
+  history.replaceState(null, "", "#" + chat.id);
+  renderChats();
+  if (!chat.items) {
+    log.replaceChildren(element("div", "working", "Opening this chat"));
+    await fetchChat(chat);
+  } else render();
+  input.focus();
+}
+
+async function loadChats() {
+  try {
+    const response = await fetch("/chats");
+    chats = (await response.json()).map((chat) => ({...chat, items: null, pending: null}));
+  } catch (error) {
+    chats = [];
+  }
+  try {
+    runs = await (await fetch("/evaluation")).json();
+    for (const run of Object.keys(RUNS)) {
+      runs[run] = runs[run].map((chat) => ({...chat, id: `evaluation/${run}/${chat.id}`, run, items: null, pending: null}));
+    }
+  } catch (error) {
+    runs = {};
+  }
+  renderChats();
+  renderRuns();
+  const open = [...chats, ...Object.values(runs).flat()].find((chat) => "#" + chat.id === location.hash);
+  if (open) openChat(open);
+}
+
+async function ask(text) {
+  text = text.trim();
+  if (!text || (current && (current.run || current.pending || !current.items))) return;
+  if (!current) {
+    current = {id: crypto.randomUUID(), title: text.slice(0, 40), items: [], pending: null};
+    chats.unshift(current);
+    history.replaceState(null, "", "#" + current.id);
+  }
+  const chat = current;  // the answer belongs to this chat, even if the user switches away
+  input.value = ""; input.style.height = "auto";
+  chat.items.push({user: text});
+  chat.pending = {calls: []};
+  const show = () => { renderChats(); if (chat === current) render(); };
+  show();
+  try {
+    const response = await fetch("/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({chat: chat.id, message: text}),
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let cut;
+      while ((cut = buffer.indexOf("\n")) >= 0) {
+        const event = JSON.parse(buffer.slice(0, cut));
+        buffer = buffer.slice(cut + 1);
+        if (event.tool) chat.pending.calls.push(event.tool);
+        if (event.turn) { chat.items.push({calls: chat.pending.calls, turn: event.turn}); chat.pending = null; }
+        if (event.error) { chat.items.push({error: event.error + " Please ask again."}); chat.pending = null; }
+        show();
+      }
+    }
+  } catch (error) {
+    chat.items.push({error: "The copilot could not be reached. Is ai-act web still running?"});
+  }
+  chat.pending = null;
+  show();
+}
+
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = input.scrollHeight + "px";
+  updateSend();
+});
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); ask(input.value); }
+});
+send.onclick = () => ask(input.value);
+document.getElementById("new").onclick = () => {
+  current = null; history.replaceState(null, "", location.pathname);
+  renderChats(); render(); input.focus();
+};
+// Appearance: "system" follows the computer's light or dark setting, live (CSS
+// color-scheme); the choice is kept in this browser.
+function setTheme(choice) {
+  if (choice === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = choice;
+  localStorage.setItem("theme", choice);
+  for (const button of document.querySelectorAll("#theme button")) {
+    button.classList.toggle("on", button.dataset.choice === choice);
+  }
+}
+for (const button of document.querySelectorAll("#theme button")) {
+  button.onclick = () => setTheme(button.dataset.choice);
+}
+setTheme(localStorage.getItem("theme") || "system");
+showEmpty();
+loadChats();
+input.focus();
+</script>
+</body>
+</html>

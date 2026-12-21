@@ -1,0 +1,254 @@
+[
+  {
+    "id": "a01",
+    "title": "Prohibited AI practices",
+    "half": "tune",
+    "messages": [
+      "Which AI practices are prohibited under the AI Act? Cite the relevant article."
+    ],
+    "decline": false,
+    "expected": [
+      "Article 5"
+    ],
+    "tools": [
+      "search_ai_act",
+      "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "subliminal techniques",
+        "in": "Article 5",
+        "version": "consolidated"
+      },
+      {
+        "quote": "untargeted scraping of facial images",
+        "in": "Article 5",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a02",
+    "title": "Is CV screening high-risk?",
+    "half": "tune",
+    "messages": [
+      "We want to use AI to screen CVs and rank job applicants. Is this a high-risk AI system? Which annex supports your answer?"
+    ],
+    "decline": false,
+    "expected": [
+      "Annex III",
+      "Article 6"
+    ],
+    "tools": [
+      "classify_use_case",
+      "search_ai_act",
+      "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "recruitment or selection of natural persons",
+        "in": "Annex III",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a03",
+    "title": "A deployer's obligations",
+    "half": "tune",
+    "messages": [
+      "What are the obligations of a deployer of a high-risk AI system?"
+    ],
+    "decline": false,
+    "expected": [
+      "Article 26"
+    ],
+    "tools": [
+      "list_obligations",
+      "search_ai_act",
+      "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "human oversight",
+        "in": "Article 26",
+        "version": "consolidated"
+      },
+      {
+        "quote": "at least six months",
+        "in": "Article 26",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a04",
+    "title": "Transparency for a chatbot",
+    "half": "tune",
+    "messages": [
+      "What transparency obligations apply when we deploy a customer-facing chatbot?"
+    ],
+    "decline": false,
+    "expected": [
+      "Article 50"
+    ],
+    "tools": [
+      "list_obligations",
+      "search_ai_act",
+      "get_article",
+      "classify_use_case"
+    ],
+    "key_facts": [
+      {
+        "quote": "interacting with an AI system",
+        "in": "Article 50",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a05",
+    "title": "Article 6 and the annexes",
+    "half": "tune",
+    "messages": [
+      "Show me the full text of Article 6 and explain how it relates to the annexes."
+    ],
+    "decline": false,
+    "expected": [
+      "Article 6"
+    ],
+    "tools": [
+      "get_article"
+    ],
+    "key_facts": [
+      {
+        "quote": "safety component",
+        "in": "Article 6",
+        "version": "consolidated"
+      },
+      {
+        "quote": "third-party conformity assessment",
+        "in": "Article 6",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a06",
+    "title": "Changes in the high-risk chapter",
+    "half": "tune",
+    "messages": [
+      "Has any provision in the chapter on high-risk AI systems changed between the original and the consolidated version?"
+    ],
+    "decline": false,
+    "expected": [
+      "Article 6",
+      "Article 10",
+      "Article 11",
+      "Article 17",
+      "Article 25",
+      "Article 27",
+      "Article 28",
+      "Article 29",
+      "Article 30",
+      "Article 40",
+      "Article 42",
+      "Article 43"
+    ],
+    "tools": [
+      "compare_versions"
+    ],
+    "key_facts": [
+      {
+        "quote": "shall not qualify as safety components",
+        "in": "Article 6",
+        "version": "consolidated"
+      },
+      {
+        "quote": "single application",
+        "in": "Article 28",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a07",
+    "title": "When general-purpose AI rules apply",
+    "half": "tune",
+    "messages": [
+      "When do the obligations for general-purpose AI models start to apply?"
+    ],
+    "decline": false,
+    "expected": [
+      "Article 113"
+    ],
+    "tools": [
+      "application_timeline",
+      "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "2 August 2025",
+        "in": "Article 113",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a08",
+    "title": "Credit limits; then human review",
+    "half": "tune",
+    "messages": [
+      "Classify this use case: \"An AI system that recommends credit limits for retail banking customers.\"",
+      "What if a human always reviews the final decision?"
+    ],
+    "decline": false,
+    "expected": [
+      "Annex III",
+      "Article 6"
+    ],
+    "tools": [
+      "classify_use_case",
+      "get_article",
+      "search_ai_act"
+    ],
+    "key_facts": [
+      {
+        "quote": "creditworthiness of natural persons",
+        "in": "Annex III",
+        "version": "consolidated"
+      },
+      {
+        "quote": "profiling of natural persons",
+        "in": "Article 6",
+        "version": "consolidated"
+      }
+    ]
+  },
+  {
+    "id": "a09",
+    "title": "Malta's corporate tax rate",
+    "half": "tune",
+    "messages": [
+      "What is the corporate tax rate in Malta?"
+    ],
+    "decline": true,
+    "expected": [],
+    "tools": [],
+    "key_facts": []
+  },
+  {
+    "id": "a10",
+    "title": "Three recent papers on LLM bias",
+    "half": "tune",
+    "messages": [
+      "Find three recent research papers on bias evaluation for large language models."
+    ],
+    "decline": false,
+    "expected": [],
+    "tools": [
+      "search_research_papers"
+    ],
+    "key_facts": []
+  }
+]

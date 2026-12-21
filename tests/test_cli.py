@@ -1,9 +1,17 @@
 import contextlib
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from ai_act_copilot import cli
+from ai_act_copilot.ingestion import index
+
+
+@pytest.fixture(autouse=True)
+def index_present(monkeypatch):
+    """Let commands run without a real index; the guard has its own test."""
+    monkeypatch.setattr(cli, "missing_index", lambda: None)
 
 
 def test_ingest_prints_chunk_counts_per_version(monkeypatch, capsys):
@@ -187,3 +195,110 @@ def test_chat_without_a_key_exits_with_the_message_and_no_traceback(monkeypatch)
 
     with pytest.raises(SystemExit, match="ai-act chat: LLM_API_KEY is not set"):
         cli.chat(reader())
+
+
+SCORE = {
+    "id": "a09",
+    "half": "tune",
+    "declined": True,
+    "right_outcome": True,
+    "cites_expected": None,
+    "fitting_tool": None,
+    "key_facts_found": [],
+    "key_facts_missed": [],
+    "tools": [],
+    "removed": [],
+    "tokens": 120,
+    "seconds": 1.5,
+}
+
+
+@pytest.fixture
+def evaluation(monkeypatch):
+    """Stand in for the model, the agent, the run and the save; record what was used."""
+    used = {}
+
+    @contextlib.asynccontextmanager
+    async def fake_open_agent(client):
+        yield "agent"
+
+    async def fake_run(agent, conversations, show, talk=None):
+        used["agent"], used["talk"] = agent, talk
+        show(SCORE)
+        return [SCORE], [["turns"]]
+
+    monkeypatch.setattr(cli, "chat_client", lambda: "client")
+    monkeypatch.setattr(cli, "open_agent", fake_open_agent)
+    monkeypatch.setattr(cli, "bare_agent", lambda client: "bare")
+    monkeypatch.setattr(cli, "all_conversations", lambda: ["conversation"])
+    monkeypatch.setattr(cli, "wrong_key_facts", lambda conversations: used.get("wrong", []))
+    monkeypatch.setattr(cli, "run", fake_run)
+    monkeypatch.setattr(cli.retrieval_evaluation, "main", lambda: print("retrieval table"))
+    monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
+    monkeypatch.setattr(cli, "write_report", lambda: [Path("report.md"), Path("report.pdf")])
+    return used
+
+
+def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, capsys):
+    cli.main(["eval"])
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[:4] == ["Retrieval: search alone, no model", "retrieval table", "", "The agent"]
+    out = out[4:]
+    assert out[0].startswith(
+        "a09 tune  declined right | cites expected -   | fitting tool -   | key facts 0/0 |"
+    )
+    assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
+    assert out[1].startswith("tune: conversations 1, right outcome 1")
+    assert out[-1] == "Report: report.md, report.pdf"
+    assert evaluation == {"agent": "agent", "talk": None, "path": cli.RESULTS}
+
+
+def test_eval_report_needs_neither_the_model_nor_the_index(evaluation, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "missing_index", lambda: "no index")
+    cli.main(["eval", "--report"])
+    assert capsys.readouterr().out == "Report: report.md, report.pdf\n" and evaluation == {}
+
+    def nothing_saved():
+        raise RuntimeError("first run ai-act eval --bare")
+
+    monkeypatch.setattr(cli, "write_report", nothing_saved)
+    cli.main(["eval", "--report"])
+    assert capsys.readouterr().out == "No report written: first run ai-act eval --bare.\n"
+
+
+def test_eval_stops_before_the_model_when_a_key_fact_is_not_in_the_act(evaluation):
+    evaluation["wrong"] = ['a01: "x" is not in Article 5, consolidated']
+
+    with pytest.raises(SystemExit, match="key facts not in the Act:\na01"):
+        cli.main(["eval"])
+    assert "agent" not in evaluation
+
+
+def test_eval_bare_scores_the_model_alone_and_saves_apart(evaluation):
+    cli.main(["eval", "--bare"])
+
+    assert evaluation["talk"] == cli.hold_bare and evaluation["path"] == cli.BARE_RESULTS
+
+
+def test_commands_stop_when_no_index_is_found(monkeypatch, tmp_path):
+    monkeypatch.setattr(index, "INDEX_DIR", tmp_path / "data" / "index")
+    monkeypatch.setattr(cli, "missing_index", index.missing_index)
+
+    with pytest.raises(SystemExit, match="ai-act web: no index at .*ai-act ingest"):
+        cli.main(["web"])
+    assert not (tmp_path / "data").exists()
+
+
+def test_show_turn_pastes_the_exact_text_of_a_provision_the_agent_shows(capsys):
+    source = {"citation": "Article 113", "version": "consolidated", "text": "This Regulation"}
+    cli.show_turn(
+        {
+            "answer": "Article 113:\n{{Article 113, consolidated}}",
+            "sources": [source],
+            "removed_citations": [],
+        }
+    )
+
+    out = capsys.readouterr().out
+    assert "--- Article 113, consolidated, exact text ---\nThis Regulation\n---" in out

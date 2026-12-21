@@ -1,0 +1,12 @@
+services:
+  copilot:
+    build: .
+    env_file: .env
+    user: "${UID:-1000}:${GID:-1000}"  # files written to ./data belong to you, not to root
+    environment:
+      HOME: /tmp  # a user with no home of its own still needs one for library caches
+    volumes:
+      - ./data:/app/data  # the downloads, index, models and audit database outlive the container
+      - ./evaluation/results:/app/evaluation/results  # the evaluation report, written by ai-act eval
+    ports:
+      - "127.0.0.1:8000:8000"

@@ -6,7 +6,7 @@ from functools import cache
 from chromadb.api.models.Collection import Collection
 from llama_index.core.schema import TextNode
 
-from ai_act_copilot.ingestion.index import open_collection
+from ai_act_copilot.ingestion.index import read_collection
 from ai_act_copilot.rag.search import to_hit
 
 
@@ -18,7 +18,7 @@ def default_collection() -> Collection:
     Output: the "ai_act" collection in data/index.
     Why: expanding pieces reads from it after every search.
     """
-    return open_collection()
+    return read_collection()
 
 
 def expand_pieces(hits: list[dict], collection: Collection | None = None) -> list[dict]:

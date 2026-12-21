@@ -6,6 +6,7 @@ from chromadb.config import Settings
 from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import MetadataMode
 
+from ai_act_copilot.ingestion import index
 from ai_act_copilot.ingestion.index import index_units, to_node
 from ai_act_copilot.ingestion.parse import UNIT_KEYS
 
@@ -119,3 +120,18 @@ def test_to_node_names_the_pieces_of_a_split_unit():
     assert to_node(point).id_ == "original:Article 5(1), part 8"
     assert to_node(point).text.startswith("Article 5(1), point (f)\n")
     assert to_node(point).metadata["parent"] == "Article 5(1)"
+
+
+def test_reading_a_missing_index_raises_without_creating_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(index, "INDEX_DIR", tmp_path / "nowhere")
+
+    with pytest.raises(RuntimeError, match="ai-act ingest"):
+        index.read_collection()
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_an_empty_index_counts_as_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(index, "INDEX_DIR", tmp_path / "index")
+    index.open_collection()
+
+    assert index.missing_index().startswith("an empty index at ")

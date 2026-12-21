@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import closing
 
 import pytest
@@ -137,6 +138,39 @@ def test_follow_up_sees_the_earlier_turn():
     assert "recommends credit limits" in follow_up and "only the deployer" in follow_up
 
 
+def test_reopened_conversation_goes_on_from_its_earlier_turns(searched):
+    chat = ScriptedChat("As said, it is banned [Article 5(1), consolidated].")
+    earlier = [
+        {
+            "question": "Is social scoring banned?",
+            "answer": "Yes [Article 5(1), consolidated].",
+            "tool_calls": [
+                {
+                    "tool": "search_ai_act",
+                    "arguments": {"query": "social scoring"},
+                    "output": json.dumps({"results": [HIT]}),
+                    "failed": False,
+                    "seconds": 0.4,
+                }
+            ],
+        },
+        {"question": "And fines?", "answer": None, "tool_calls": []},
+    ]
+
+    async def run():
+        async with Client(server) as client, open_agent(chat, client) as agent:
+            talk = Conversation(agent, session_id="chat-1", earlier=earlier)
+            return await talk.ask("Remind me why?")
+
+    turn = asyncio.run(run())
+
+    sent = [message.text for message in chat.calls[0][0]]
+    assert "Is social scoring banned?" in sent and "Yes [Article 5(1), consolidated]." in sent
+    assert "And fines?" not in sent  # a failed turn has no answer to remember
+    assert turn["session"] == "chat-1" and turn["tool_calls"] == []
+    assert turn["removed_citations"] == []  # an earlier turn's tool showed Article 5
+
+
 def test_tool_calls_are_capped_and_errors_passed_on_in_full():
     chat = ScriptedChat()
 
@@ -202,6 +236,25 @@ def test_answer_keeps_only_citations_the_tools_showed_and_the_act_holds(searched
     with closing(connect()) as db:
         [(removed,)] = db.execute("SELECT removed_citations FROM turns").fetchall()
     assert removed == '["Article 99(1), consolidated"]'
+
+
+def test_quotes_the_tools_or_the_user_did_not_say_lose_their_marks_and_are_logged(searched):
+    chat = ScriptedChat(
+        ("search_ai_act", {"query": "social scoring"}),
+        'Yes: "AI practices shall be prohibited", so "scoring is always prohibited".',
+        'You asked "is social scoring banned", and "AI practices shall be prohibited".',
+    )
+
+    first, second = converse(chat, "Is social scoring banned?", "Remind me why?")
+
+    assert first["answer"] == (
+        'Yes: "AI practices shall be prohibited", so scoring is always prohibited.'
+    )
+    assert first["unquoted"] == ["scoring is always prohibited"]
+    assert second["answer"].count('"') == 4 and second["unquoted"] == []
+    with closing(connect()) as db:
+        rows = db.execute("SELECT turn_id, words FROM unquoted").fetchall()
+    assert rows == [(1, "scoring is always prohibited")]
 
 
 def test_follow_up_may_cite_what_an_earlier_turn_showed(searched):

@@ -25,6 +25,7 @@ class Article(TypedDict):
     version: str
     title: str
     amendment: str
+    located_in: str
     text: str
     source_url: str
 
@@ -33,14 +34,14 @@ def get_article(
     article_number: ArticleNumber = None,
     annex_number: AnnexNumber = None,
     version: Annotated[
-        Version, Field(description="The version to read; consolidated is the text in force.")
+        Version, Field(description="The version to read; consolidated is the amended text.")
     ] = "consolidated",
 ) -> Article:
     """Return the full text of one article or one annex of the EU AI Act, by its number.
 
     Input: article_number or annex_number (one of them), and the version to read.
-    Output: the article or annex with its title, amendment status, link and whole text, its
-    paragraphs or points in the Act's order.
+    Output: the article or annex with its title, amendment status, chapter and section (for
+    an article), link and whole text, its paragraphs or points in the Act's order.
     Why: an exact lookup returns the whole article and nothing else, which a search cannot
     promise; use it whenever the user names an article or annex.
     """

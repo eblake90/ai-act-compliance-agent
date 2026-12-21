@@ -44,6 +44,9 @@ UNITS = [  # out of the Act's order on purpose: the lookup must put them back
         for part, label, text in [("2", "b", "(b) scraping."), ("1", "a", "(a) scoring;")]
     ),
     article("consolidated", "Article 5(1a)", "1a", "1a. Inserted.", amendment="inserted"),
+    article(
+        "consolidated", "Article 26(1)", "1", "1. Deployers shall.", chapter="III", section="3"
+    ),
     unit("consolidated", "annex", "III", "Annex III, point 4", "4. Employment: (a) hiring."),
     *(
         unit(
@@ -53,6 +56,7 @@ UNITS = [  # out of the Act's order on purpose: the lookup must put them back
             f"Annex VIII, Section {section}, point {point}",
             f"{section}{point}.",
             section=section,
+            section_title="Other laws" if section == "B" else "",
             point=point,
         )
         for section, point in [("B", "1"), ("A", "10"), ("A", "2")]
@@ -78,6 +82,7 @@ def test_paragraph_is_found_with_its_title_amendment_and_link(stored):
         "version": "consolidated",
         "title": "A title",
         "amendment": "replaced",
+        "located_in": "",
         "text": "1. First, as amended.",
         "source_url": "u",
     }
@@ -103,7 +108,14 @@ def test_whole_annex_reads_its_sections_and_points_in_the_acts_order(stored):
     """A whole annex reads its intro, then Section A points 2 and 10, then Section B."""
     whole = lookup("Annex VIII", collection=stored)
     assert whole["citation"] == "Annex VIII"
-    assert whole["text"].splitlines() == ["Intro.", "A2.", "A10.", "B1."]
+    assert whole["text"].splitlines() == [
+        "Intro.",
+        "Section A",
+        "A2.",
+        "A10.",
+        "Section B. Other laws",
+        "B1.",
+    ]
     assert lookup("Annex VIII", version="original", collection=stored) is None
 
 
@@ -136,3 +148,9 @@ def test_version_is_respected(stored):
     assert lookup("Article 50(1)", "original", stored)["text"] == "1. First, as adopted."
     assert lookup("Recital 44", collection=stored) is None
     assert lookup("Recital 44", "original", stored)["text"] == "Emotion recognition is unreliable."
+
+
+def test_an_article_says_which_chapter_and_section_it_sits_in(stored):
+    """The Act's dates name chapters and sections, so a looked-up article carries both."""
+    assert lookup("Article 26", collection=stored)["located_in"] == "Chapter III, Section 3"
+    assert lookup("Annex III", collection=stored)["located_in"] == ""

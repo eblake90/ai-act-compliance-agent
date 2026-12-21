@@ -8,7 +8,7 @@ import Stemmer
 from chromadb.api.models.Collection import Collection
 from llama_index.core.schema import BaseNode, TextNode
 
-from ai_act_copilot.ingestion.index import open_collection
+from ai_act_copilot.ingestion.index import read_collection
 from ai_act_copilot.rag.rewrite import nicknames, roman
 
 STEMMER = Stemmer.Stemmer("english")
@@ -79,7 +79,7 @@ def default_keyword_index() -> dict:
     Output: the keyword index from keyword_index().
     Why: building it takes about a second, too slow to repeat for every question.
     """
-    return keyword_index(open_collection())
+    return keyword_index(read_collection())
 
 
 def keyword_search(question: str, keywords: dict, wanted: dict[str, str], k: int) -> list[BaseNode]:

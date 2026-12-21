@@ -87,6 +87,19 @@ def units(
     return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
 
 
+def all_units(version: str, collection: Collection | None = None) -> dict[str, str]:
+    """Fetch every unit of every article and annex of one version.
+
+    Input: the version and the collection (the one on disk if None).
+    Output: {citation: text}, as units returns for one article or annex.
+    Why: a provision that left its place may be anywhere in the other version.
+    """
+    chunks = _stored(
+        collection or default_collection(), version, unit_type={"$in": ["article", "annex"]}
+    )
+    return {citation: join_pieces(pieces) for citation, pieces in _by_unit(chunks).items()}
+
+
 def chapter_articles(chapter: str, collection: Collection | None = None) -> tuple[str, list[str]]:
     """List the articles of one chapter, from both versions, in number order.
 
@@ -117,12 +130,33 @@ def _whole(
     Input: the label ("Article 50", "Annex III"), its unit type and number, the version and
     the collection.
     Output: the article or annex as lookup returns it, or None if the version does not have it.
+    An annex with more than one section gets a heading line where each section starts.
     Why: a question may cite a whole article or annex, and its paragraphs or points are
     stored one by one.
     """
     chunks = _stored(collection, version, unit_type=unit_type, number=number)
-    texts = [join_pieces(pieces) for pieces in _by_unit(chunks).values()]
+    units = list(_by_unit(chunks).values())
+    sections = {pieces[0]["metadata"]["section"] for pieces in units} - {""}
+    texts, section = [], ""
+    for pieces in units:
+        metadata = pieces[0]["metadata"]
+        if len(sections) > 1 and metadata["section"] not in ("", section):
+            section = metadata["section"]
+            texts.append(_section_heading(section, metadata["section_title"]))
+        texts.append(join_pieces(pieces))
     return _result(label, version, texts, chunks) if chunks else None
+
+
+def _section_heading(section: str, title: str) -> str:
+    """Write the heading line that opens one section of an annex.
+
+    Input: the section's letter or number and its title (may be empty).
+    Output: a line such as "Section B. List of other Union harmonisation legislation".
+    Why: in a whole annex read at once, which section a point sits in can change what it
+    means (Annex I's Section B laws are treated differently from Section A's), and the
+    points' own text does not say it.
+    """
+    return f"Section {section}. {title}" if title else f"Section {section}"
 
 
 def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
@@ -139,10 +173,11 @@ def _by_unit(chunks: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
-def _stored(collection: Collection, version: str, **fields: str) -> list[dict]:
+def _stored(collection: Collection, version: str, **fields: str | dict) -> list[dict]:
     """Fetch the chunks of one version whose metadata equals the given fields, in order.
 
-    Input: the collection, the version and the fields, such as citation="Recital 44".
+    Input: the collection, the version and the fields, such as citation="Recital 44", each
+    with a value or a Chroma condition such as {"$in": [...]}.
     Output: the chunks as hits (score 0), in the Act's order: by paragraph, point and part.
     Why: Chroma returns no set order, and a unit's pieces and an article's paragraphs must
     be read in the order the Act gives them.
@@ -180,9 +215,12 @@ def _result(citation: str, version: str, texts: list[str], chunks: list[dict]) -
     """Build lookup's answer from the texts and chunks found.
 
     Input: the citation asked for, the version, the unit texts in order and their chunks.
-    Output: {citation, version, title, amendment, text, source_url}; the amendment is the
-    chunks' shared status, or "amended" if they differ.
-    Why: one shape for a unit, a point and a whole article.
+    Output: {citation, version, title, amendment, located_in, text, source_url}; the
+    amendment is the chunks' shared status, or "amended" if they differ; located_in names an
+    article's chapter and section, such as "Chapter III, Section 3" ("" for an annex or recital).
+    Why: one shape for a unit, a point and a whole article. The Act sets start dates by
+    chapter and section, and an article's text does not say where it sits, so a model left
+    to guess can give the wrong date.
     """
     statuses = {chunk["amendment"] for chunk in chunks}
     first = chunks[0]
@@ -191,6 +229,22 @@ def _result(citation: str, version: str, texts: list[str], chunks: list[dict]) -
         "version": version,
         "title": first["title"],
         "amendment": statuses.pop() if len(statuses) == 1 else "amended",
+        "located_in": _located_in(first["metadata"]),
         "text": "\n".join(texts),
         "source_url": first["source_url"],
     }
+
+
+def _located_in(metadata: dict) -> str:
+    """Name the chapter and section an article sits in.
+
+    Input: a chunk's metadata.
+    Output: "Chapter III, Section 3", "Chapter II", or "" when it has no chapter (annexes
+    and recitals).
+    Why: lets a reader match an article to the Act's application dates, which name chapters
+    and sections.
+    """
+    if not metadata["chapter"]:
+        return ""
+    section = f", Section {metadata['section']}" if metadata["section"] else ""
+    return f"Chapter {metadata['chapter']}{section}"

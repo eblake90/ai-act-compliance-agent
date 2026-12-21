@@ -20,6 +20,19 @@ UNIT_NAME = re.compile(r"Article \d+[a-z]?|Annex [IVX]+|Recital \d+")
 POINT_AS_PARAGRAPH = re.compile(r"^(Article \d+[a-z]?)(\(\w+\))")
 # "point" with no comma before it, as in "Annex III point 4(a)" for "Annex III, point 4(a)"
 MISSING_COMMA = re.compile(r"(?<!,) (points? )")
+# labels glued after a written-out point, as in "Article 113, point (c)(i)": the index
+# keeps such sub-points inside the text of their point
+SUB_POINT = re.compile(r"(, point \(\w+\))(?:\(\w+\))+$")
+# a provision the agent shows word for word, as in "{{Article 113, consolidated}}": code
+# pastes the Act's text there, so the model never retypes it
+QUOTE = re.compile(r"\{\{([^{}]+)\}\}")
+# words in double quotation marks; straight ones do not say which end they are, so they are
+# read within one line
+QUOTED = re.compile(r'“([^“”]+)”|"([^"\n]+)"')
+ELLIPSIS = re.compile(r"\[?(?:…|\.\.\.)\]?")
+# quotation marks written straight, and no asterisks, which set words in bold
+PLAIN_MARKS = str.maketrans("“”‘’", "\"\"''", "*")
+SHORTEST_QUOTE = 3  # words; shorter ones are mostly names, such as "high-risk"
 
 
 def tag(source: dict) -> str:
@@ -124,6 +137,61 @@ def named_units(result: object) -> set[str]:
     return names | {name[0]} if name else names
 
 
+def texts_in(result: object) -> list[str]:
+    """List every piece of text in a tool result.
+
+    Input: a tool result, parsed from JSON.
+    Output: its texts, at any depth, in order.
+    Why: a quotation is checked against everything the tools returned, such as the Act's
+    text, an article's title or the title of a research paper.
+    """
+    if isinstance(result, str):
+        return [result]
+    if isinstance(result, dict):
+        result = list(result.values())
+    return [text for item in result for text in texts_in(item)] if isinstance(result, list) else []
+
+
+def check_quotes(reply: str, texts: list[str]) -> tuple[str, list[str]]:
+    """Take the quotation marks off words that are not an exact quote.
+
+    Input: the agent's reply, before paste_quotes, and the texts it may quote: what the
+    tools returned and what the user wrote.
+    Output: the reply, and the words that lost their quotation marks.
+    Why: quotation marks in a legal answer promise the exact words, but the model types them
+    itself and may change some. The words stay, as the model's own; no sentence is lost.
+    Only spaces, capitals, bold type, the style of quotation marks and end punctuation may
+    differ, and each part around an ellipsis must be there.
+    """
+    known = [_plain_words(text) for text in texts]
+    unquoted: list[str] = []
+
+    def keep_if_exact(match: re.Match) -> str:
+        """Keep the quotation marks if every part of the quote is in one of the texts."""
+        words = match[1] or match[2]
+        if len(words.split()) < SHORTEST_QUOTE or QUOTE.search(words):
+            return match[0]
+        parts = [_plain_words(part).strip(" .,;:") for part in ELLIPSIS.split(words)]
+        whole = [re.compile(rf"(?<!\w){re.escape(part)}(?!\w)") for part in parts if part]
+        if all(any(part.search(text) for text in known) for part in whole):
+            return match[0]
+        unquoted.append(words)
+        return words
+
+    return QUOTED.sub(keep_if_exact, reply), unquoted
+
+
+def _plain_words(text: str) -> str:
+    """Write text in small letters, with single spaces, straight quotation marks and no bold.
+
+    Input: any text.
+    Output: the same words in that form.
+    Why: the Act's text has non-breaking spaces, line breaks and curly quotation marks where
+    a reply has plain ones, and a reply may set words in bold; that makes no quote inexact.
+    """
+    return " ".join(text.translate(PLAIN_MARKS).casefold().split())
+
+
 def check_against_act(
     reply: str, shown: set[str], find: Callable[[str, str], dict | None] | None = None
 ) -> tuple[str, list[dict], list[str]]:
@@ -133,7 +201,9 @@ def check_against_act(
     showed in this conversation (from named_units), and the function that reads a citation's
     text (lookup on the index if None).
     Output: the reply without the bad citations, the Act's text for each citation it keeps
-    (in order, each once) and the citations removed, as written.
+    (in order, each once) and the citations removed, as written. A quote such as
+    "{{Article 113, consolidated}}" is checked the same way, must name one version, and is
+    rewritten with the Act's own citation, so paste_quotes finds its text.
     Why: a tool may show a whole article while the agent cites one paragraph of it, so the
     check asks the Act itself whether that paragraph exists in the version named; a made-up
     or misnumbered citation never reaches a lawyer.
@@ -152,8 +222,38 @@ def check_against_act(
             cited.append(unit)
         return match[0]
 
-    text = TAG.sub(keep_if_real, reply).strip()
+    def keep_if_one_version(match: re.Match) -> str:
+        """Keep a quote of one provision in one version, written as the Act's own citation."""
+        unit = _act_text(match[1].strip(), shown, find)
+        if unit is None or ", " in unit["version"]:
+            dropped.append(match[1].strip())
+            return ""
+        if unit not in cited:
+            cited.append(unit)
+        return "{{" + tag(unit).strip("[]") + "}}"
+
+    text = QUOTE.sub(keep_if_one_version, TAG.sub(keep_if_real, reply)).strip()
     return text, cited, dropped
+
+
+def paste_quotes(answer: str, sources: list[dict], frame: str = "{text}") -> str:
+    """Put the Act's exact text where an answer asks to show a provision.
+
+    Input: an answer checked by check_against_act, its sources and how to set out each
+    quote, with {citation} and {text} in it (the bare text by default).
+    Output: the answer with each "{{Article 113, consolidated}}" replaced by that frame.
+    Why: the Act's words are pasted from the index, never retyped by the model, so a quote
+    is exact and costs no output tokens.
+    """
+
+    def paste(match: re.Match) -> str:
+        """Set out the source the quote names."""
+        for source in sources:
+            if match[1] == f"{source['citation']}, {source['version']}":
+                return frame.format(citation=match[1], text=source["text"])
+        return match[0]
+
+    return QUOTE.sub(paste, answer)
 
 
 def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | None]) -> dict | None:
@@ -167,8 +267,10 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
     labels are then checked against that unit's text, as for Part B answers. An article made
     of points, such as Article 16, is often cited as "Article 16(a)"; when no paragraph has
     that label, the citation is read as "Article 16, point (a)", but only a stored point
-    counts then, never the whole article lookup falls back to. A point that lookup returns
-    exactly, such as "Article 5(1), point (c)" for "Article 5(1)(c)", is kept as it is. A
+    counts then, never the whole article lookup falls back to. Points are also compared
+    written short, so "Article 5(1)(c)" matches the stored "Article 5(1), point (c)", and a
+    sub-point below a stored point, such as "Article 5(1)(h)(i)" or "Article 113, point
+    (c)(i)", is kept when its label is in that point's text in every version cited. A
     missing comma before "point" is put back first: it changes how the citation is written,
     not which provision it names.
     """
@@ -178,15 +280,31 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
         return None
     place = MISSING_COMMA.sub(r", \1", cited[: tail.start()])
     versions = tail[0].removeprefix(", ").split(", ")
-    for reading in dict.fromkeys([place, POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)]):
+    as_point = POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)
+    for reading in dict.fromkeys([place, as_point, SUB_POINT.sub(r"\1", as_point)]):
         units = [find(reading, version) for version in versions]
         if reading != place and not all(", point " in unit["citation"] for unit in units if unit):
             continue
         if all(units):
-            unit = units[-1] | {"version": ", ".join(versions)}
-            exact = _short(unit["citation"]) == _short(reading)  # "5(1), point (c)" = "5(1)(c)"
-            return unit if exact or cited_source(reading + tail[0], [unit]) is not None else None
+            full = (place if reading == place else as_point) + tail[0]
+            units = [unit | {"version": ", ".join(versions)} for unit in units]
+            return units[-1] if all(_holds(full, unit) for unit in units) else None
     return None
+
+
+def _holds(cited: str, unit: dict) -> bool:
+    """Tell whether one unit's text holds everything a citation names.
+
+    Input: a citation with its versions, such as "Article 113, point (c)(i), consolidated",
+    and the unit lookup found for it in one of those versions.
+    Output: True if the citation names the unit, or a point whose labels are in its text.
+    Why: points are written out or glued on ("5(1), point (h)" is "5(1)(h)"), so both forms
+    are compared.
+    """
+    short = unit | {"citation": _short(unit["citation"])}
+    return (
+        cited_source(cited, [unit]) is not None or cited_source(_short(cited), [short]) is not None
+    )
 
 
 def _short(citation: str) -> str:

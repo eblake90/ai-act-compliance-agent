@@ -1,10 +1,13 @@
 from ai_act_copilot.rag.citations import (
     check_against_act,
     check_citations,
+    check_quotes,
     cited_labels,
     cited_source,
     named_units,
+    paste_quotes,
     tag,
+    texts_in,
 )
 
 BAN = {
@@ -117,6 +120,22 @@ ACT = {  # (citation, version) -> the unit lookup would return
         "citation": "Annex III, point 4",
         "text": "4. Employment: (a) recruitment; (b) promotion.",
     },
+    ("Article 5(1)(h)(i)", "consolidated"): {
+        "citation": "Article 5(1), point (h)",
+        "text": "(h) remote biometric identification, unless: (i) a search; (ii) a threat;",
+    },
+    ("Article 5(1)(h)(iv)", "consolidated"): {
+        "citation": "Article 5(1), point (h)",
+        "text": "(h) remote biometric identification, unless: (i) a search; (ii) a threat;",
+    },
+    ("Article 113, point (c)", "consolidated"): {
+        "citation": "Article 113, point (c)",
+        "text": "(c) Chapter III shall apply from: (i) 2 December 2027; (ii) 2 August 2028;",
+    },
+    ("Article 113, point (c)", "original"): {
+        "citation": "Article 113, point (c)",
+        "text": "(c) Article 6(1) shall apply from 2 August 2027.",
+    },
 }
 
 
@@ -207,3 +226,114 @@ def test_a_point_cited_without_the_comma_before_it_is_kept_when_the_act_has_it()
     assert text == "High-risk [Annex III point 4(a), consolidated] but not."
     assert [unit["citation"] for unit in cited] == ["Annex III, point 4"]
     assert dropped == ["Annex III point 4(z), consolidated"]
+
+
+def test_a_sub_point_below_a_stored_point_is_kept_when_the_point_has_it():
+    reply = (
+        "Allowed [Article 5(1)(h)(i), consolidated] but not [Article 5(1)(h)(iv), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 5"}, find)
+
+    assert text == "Allowed [Article 5(1)(h)(i), consolidated] but not."
+    assert [unit["citation"] for unit in cited] == ["Article 5(1), point (h)"]
+    assert dropped == ["Article 5(1)(h)(iv), consolidated"]
+
+
+def test_a_sub_point_the_index_has_no_row_for_is_kept_when_its_point_has_it():
+    reply = (
+        "From [Article 113, point (c)(i), consolidated] and [Article 113(c)(ii), consolidated],"
+        " not [Article 113, point (c)(i), original], [Article 113, point (c)(i), original,"
+        " consolidated] or [Article 113, point (c)(iii), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 113"}, find)
+
+    assert text == (
+        "From [Article 113, point (c)(i), consolidated] and [Article 113(c)(ii), consolidated],"
+        " not, or."
+    )
+    assert [unit["citation"] for unit in cited] == ["Article 113, point (c)"]
+    assert dropped == [
+        "Article 113, point (c)(i), original",
+        "Article 113, point (c)(i), original, consolidated",
+        "Article 113, point (c)(iii), consolidated",
+    ]
+
+
+def test_a_quote_is_kept_with_the_acts_own_citation_and_pasted_word_for_word():
+    reply = "Here it is:\n{{Article 5(1)(c), consolidated}}\nIt bans social scoring."
+    text, cited, dropped = check_against_act(reply, {"Article 5"}, find)
+
+    assert text == "Here it is:\n{{Article 5(1), point (c), consolidated}}\nIt bans social scoring."
+    assert dropped == []
+    assert paste_quotes(text, cited) == (
+        "Here it is:\n(c) the evaluation or classification of natural persons ...\n"
+        "It bans social scoring."
+    )
+
+
+def test_a_quote_not_shown_missing_or_in_two_versions_is_removed():
+    reply = (
+        "{{Article 6(1a), consolidated}} {{Article 6(9), consolidated}} "
+        "{{Article 113, point (c), original, consolidated}}"
+    )
+    text, cited, dropped = check_against_act(reply, {"Article 6", "Article 113"}, find)
+
+    assert (text, cited) == (
+        "{{Article 6(1a), consolidated}}",
+        [ACT[("Article 6(1a)", "consolidated")] | {"version": "consolidated"}],
+    )
+    assert dropped == [
+        "Article 6(9), consolidated",
+        "Article 113, point (c), original, consolidated",
+    ]
+
+
+def test_paste_quotes_sets_out_each_quote_in_the_frame_given():
+    source = {"citation": "Article 6(1a)", "version": "consolidated", "text": "1a. ..."}
+
+    pasted = paste_quotes("{{Article 6(1a), consolidated}}", [source], "<{citation}>{text}")
+
+    assert pasted == "<Article 6(1a), consolidated>1a. ..."
+
+
+DEROGATION = (
+    "It does not pose a significant risk of harm, including by not materially influencing the"
+    " outcome\xa0of decision making. The use of ‘real-time’ systems is a narrow procedural task."
+)
+
+
+def test_an_inexact_quote_loses_its_marks_and_keeps_its_words():
+    reply = 'It "does not materially influence the outcome of decision making" [Article 6(3)].'
+
+    text, unquoted = check_quotes(reply, [DEROGATION])
+
+    assert text == "It does not materially influence the outcome of decision making [Article 6(3)]."
+    assert unquoted == ["does not materially influence the outcome of decision making"]
+
+
+def test_an_exact_quote_keeps_its_marks():
+    for quote in (
+        '"by not materially influencing the outcome of decision making"',
+        "“By not materially influencing the outcome of decision making.”",
+        "\"The use of 'real-time' systems\"",
+        '"a significant risk of harm ... a narrow procedural task"',
+        '"does not pose a **significant risk** of harm"',
+    ):
+        assert check_quotes(f"It says {quote}.", [DEROGATION]) == (f"It says {quote}.", [])
+
+
+def test_a_quote_must_match_whole_words_in_one_text():
+    for quote in ("narrow procedural tasks", "row procedural task", "risk of harm made up"):
+        assert check_quotes(f'"{quote}"', [DEROGATION, "made up"]) == (quote, [quote])
+
+
+def test_short_quotes_and_pasted_provisions_are_left_alone():
+    reply = 'A "minimal risk" system.\n"{{Article 6(3), consolidated}} as it stands today"'
+
+    assert check_quotes(reply, []) == (reply, [])
+
+
+def test_texts_in_lists_every_text_of_a_result_at_any_depth():
+    assert texts_in({"a": "one", "b": [{"c": "two"}, 3, None]}) == ["one", "two"]
