@@ -125,6 +125,14 @@ ACT = {  # (citation, version) -> the unit lookup would return
         "citation": "Article 5(1), point (h)",
         "text": "(h) remote biometric identification, unless: (i) a search; (ii) a threat;",
     },
+    ("Article 113, point (c)", "consolidated"): {
+        "citation": "Article 113, point (c)",
+        "text": "(c) Chapter III shall apply from: (i) 2 December 2027; (ii) 2 August 2028;",
+    },
+    ("Article 113, point (c)", "original"): {
+        "citation": "Article 113, point (c)",
+        "text": "(c) Article 6(1) shall apply from 2 August 2027.",
+    },
 }
 
 
@@ -227,3 +235,24 @@ def test_a_sub_point_below_a_stored_point_is_kept_when_the_point_has_it():
     assert text == "Allowed [Article 5(1)(h)(i), consolidated] but not."
     assert [unit["citation"] for unit in cited] == ["Article 5(1), point (h)"]
     assert dropped == ["Article 5(1)(h)(iv), consolidated"]
+
+
+def test_a_sub_point_the_index_has_no_row_for_is_kept_when_its_point_has_it():
+    reply = (
+        "From [Article 113, point (c)(i), consolidated] and [Article 113(c)(ii), consolidated],"
+        " not [Article 113, point (c)(i), original], [Article 113, point (c)(i), original,"
+        " consolidated] or [Article 113, point (c)(iii), consolidated]."
+    )
+
+    text, cited, dropped = check_against_act(reply, {"Article 113"}, find)
+
+    assert text == (
+        "From [Article 113, point (c)(i), consolidated] and [Article 113(c)(ii), consolidated],"
+        " not, or."
+    )
+    assert [unit["citation"] for unit in cited] == ["Article 113, point (c)"]
+    assert dropped == [
+        "Article 113, point (c)(i), original",
+        "Article 113, point (c)(i), original, consolidated",
+        "Article 113, point (c)(iii), consolidated",
+    ]

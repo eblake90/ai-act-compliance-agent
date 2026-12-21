@@ -20,6 +20,9 @@ UNIT_NAME = re.compile(r"Article \d+[a-z]?|Annex [IVX]+|Recital \d+")
 POINT_AS_PARAGRAPH = re.compile(r"^(Article \d+[a-z]?)(\(\w+\))")
 # "point" with no comma before it, as in "Annex III point 4(a)" for "Annex III, point 4(a)"
 MISSING_COMMA = re.compile(r"(?<!,) (points? )")
+# labels glued after a written-out point, as in "Article 113, point (c)(i)": the index
+# keeps such sub-points inside the text of their point
+SUB_POINT = re.compile(r"(, point \(\w+\))(?:\(\w+\))+$")
 
 
 def tag(source: dict) -> str:
@@ -169,9 +172,10 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
     that label, the citation is read as "Article 16, point (a)", but only a stored point
     counts then, never the whole article lookup falls back to. Points are also compared
     written short, so "Article 5(1)(c)" matches the stored "Article 5(1), point (c)", and a
-    sub-point below a stored point, such as "Article 5(1)(h)(i)", is kept when its label is
-    in that point's text. A missing comma before "point" is put back first: it changes how
-    the citation is written, not which provision it names.
+    sub-point below a stored point, such as "Article 5(1)(h)(i)" or "Article 113, point
+    (c)(i)", is kept when its label is in that point's text in every version cited. A
+    missing comma before "point" is put back first: it changes how the citation is written,
+    not which provision it names.
     """
     tail = VERSION_TAIL.search(cited)
     name = UNIT_NAME.match(cited)
@@ -179,17 +183,31 @@ def _act_text(cited: str, shown: set[str], find: Callable[[str, str], dict | Non
         return None
     place = MISSING_COMMA.sub(r", \1", cited[: tail.start()])
     versions = tail[0].removeprefix(", ").split(", ")
-    for reading in dict.fromkeys([place, POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)]):
+    as_point = POINT_AS_PARAGRAPH.sub(r"\1, point \2", place)
+    for reading in dict.fromkeys([place, as_point, SUB_POINT.sub(r"\1", as_point)]):
         units = [find(reading, version) for version in versions]
         if reading != place and not all(", point " in unit["citation"] for unit in units if unit):
             continue
         if all(units):
-            unit = units[-1] | {"version": ", ".join(versions)}
-            short = unit | {"citation": _short(unit["citation"])}  # "5(1), point (h)" = "5(1)(h)"
-            kept = cited_source(reading + tail[0], [unit]) is not None
-            kept = kept or cited_source(_short(reading) + tail[0], [short]) is not None
-            return unit if kept else None
+            full = (place if reading == place else as_point) + tail[0]
+            units = [unit | {"version": ", ".join(versions)} for unit in units]
+            return units[-1] if all(_holds(full, unit) for unit in units) else None
     return None
+
+
+def _holds(cited: str, unit: dict) -> bool:
+    """Tell whether one unit's text holds everything a citation names.
+
+    Input: a citation with its versions, such as "Article 113, point (c)(i), consolidated",
+    and the unit lookup found for it in one of those versions.
+    Output: True if the citation names the unit, or a point whose labels are in its text.
+    Why: points are written out or glued on ("5(1), point (h)" is "5(1)(h)"), so both forms
+    are compared.
+    """
+    short = unit | {"citation": _short(unit["citation"])}
+    return (
+        cited_source(cited, [unit]) is not None or cited_source(_short(cited), [short]) is not None
+    )
 
 
 def _short(citation: str) -> str:
