@@ -233,6 +233,7 @@ def evaluation(monkeypatch):
         lambda path: used.setdefault("questions", []).append(path) or ["conversation"],
     )
     monkeypatch.setattr(cli, "run", fake_run)
+    monkeypatch.setattr(cli.retrieval_evaluation, "main", lambda: print("retrieval table"))
     monkeypatch.setattr(cli, "save", lambda results, turns, path: used.update(path=path))
     return used
 
@@ -241,6 +242,8 @@ def test_eval_scores_the_agent_prints_a_line_each_and_the_summary(evaluation, ca
     cli.main(["eval"])
 
     out = capsys.readouterr().out.splitlines()
+    assert out[:4] == ["Retrieval: search alone, no model", "retrieval table", "", "The agent"]
+    out = out[4:]
     assert out[0].startswith("a09 tune  declined right | cites expected -   | fitting tool -")
     assert out[0].endswith("0 tool calls | 0 removed | 1.5 s | 120 tokens")
     assert out[1].startswith("tune: conversations 1, right outcome 1")

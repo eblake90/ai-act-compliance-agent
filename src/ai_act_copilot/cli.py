@@ -11,6 +11,7 @@ from agent_framework import SupportsChatGetResponse
 
 from ai_act_copilot.agent.copilot_agent import Conversation, chat_client, open_agent
 from ai_act_copilot.config import NOTICE, VERSIONS
+from ai_act_copilot.evaluation import retrieval_evaluation
 from ai_act_copilot.evaluation.agent_evaluation import (
     BARE_RESULTS,
     HARD_QUESTIONS,
@@ -57,7 +58,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("serve", help="run the MCP server on stdin and stdout")
     commands.add_parser("chat", help="talk to the compliance agent")
     commands.add_parser("web", help="talk to the compliance agent in the browser")
-    eval_parser = commands.add_parser("eval", help="score the agent on the evaluation set")
+    eval_parser = commands.add_parser("eval", help="score search and the agent on every set")
     eval_parser.add_argument("--bare", action="store_true", help="score the chat model alone")
     args = parser.parse_args(argv)
 
@@ -227,20 +228,24 @@ def web() -> None:
 
 
 def evaluate(bare: bool) -> None:
-    """Hold every evaluation conversation, print a line for each, then the counts per half.
+    """Run every evaluation set: search alone first, then the agent's conversations.
 
     Input: whether to score the bare chat model (no tools) instead of the agent.
-    Output: none; prints one line per conversation as it finishes and a summary per half
-    (tune, check and hard), and saves every answer with its score to data/eval/. Exits with
-    code 1 and a one-line message if no LLM key is set.
-    Why: one command gives the agent's numbers, and with --bare the same model's numbers
-    without the tools, for the evaluation report. The hard set aims at the agent's weak
-    spots; it has its own half, so its counts never mix with the others.
+    Output: none; prints the retrieval table and summary, then one line per conversation as
+    it finishes and a summary per half (tune, check and hard), and saves every answer with
+    its score to data/eval/. Exits with code 1 and a one-line message if no LLM key is set.
+    Why: one command gives every number in the evaluation report: how well search finds
+    the Act's text (no model, seconds), and the agent's numbers, or with --bare the same
+    model's numbers without the tools. The hard set aims at the agent's weak spots; it has
+    its own half, so its counts never mix with the others.
     """
     try:
         client = chat_client()
     except RuntimeError as error:  # a missing LLM key: a traceback would add nothing
         raise SystemExit(f"ai-act eval: {error}") from None
+    print("Retrieval: search alone, no model")
+    retrieval_evaluation.main()
+    print("\nThe model alone" if bare else "\nThe agent")
     conversations = load_conversations(QUESTIONS) + load_conversations(HARD_QUESTIONS)
     results, turns = asyncio.run(_evaluate(client, conversations, bare))
     for half, counts in summarise(results).items():
